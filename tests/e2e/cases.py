@@ -1,4 +1,5 @@
 """Real input against the built add-on in Zen. Engines: recorded replies by default, live with E2E_ENGINES=live."""
+import re
 import time
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.actions.action_builder import ActionBuilder
@@ -172,15 +173,19 @@ def hostile_page(d):
 
 def listen(d):
     # Measured 2026-10-24: in the headless container Web Audio never leaves "suspended" (no output device,
-    # also with a PulseAudio null sink). This checks the TTS fetch and that the button can never get stuck;
+    # also with a PulseAudio null sink). This checks the TTS download and that the button can never get stuck;
     # real playback is a hand test in Zen.
     d.get(f'{PAGES}/basic.html')
     open_panel(d, 'pl')
     q(d, '[data-testid=listen]').click()
     wait(d, lambda: 'on' in (q(d, '[data-testid=listen]').get_attribute('class') or ''), msg='listen did not start')
     wait(d, lambda: 'on' not in (q(d, '[data-testid=listen]').get_attribute('class') or ''), 15, 'listen button stuck')
+    # BUR-11: burbujaAudio ends as 'ended' also after a failed download (speechSynthesis fallback), so the
+    # download has its own mark, written once from the background's reply: Google TTS down must fail here.
+    tts = d.execute_script('return document.documentElement.dataset.burbujaTts') or ''
+    assert re.fullmatch(r'chunks:[1-9][0-9]*', tts), f'TTS download: {tts or "no mark"}'
     state = d.execute_script('return document.documentElement.dataset.burbujaAudio') or ''
-    assert state.startswith(('ended', 'error:NotAllowedError')) or 'chunks' in state, state
+    assert state.startswith(('ended', 'error:NotAllowedError')), state
 
 
 

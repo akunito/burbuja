@@ -152,6 +152,9 @@ export default defineContentScript({
         paint();
         const reply = await send<TtsReply>({ type: 'tts', text: r.text, lang: r.to }).catch(() => ({ ok: false }) as TtsReply);
         if (!view.speaking) return;
+        // burbujaTts is written once per reply and never overwritten: the e2e needs the download's outcome, and
+        // burbujaAudio ends as 'ended' after the speechSynthesis fallback too (BUR-11).
+        mark('burbujaTts', reply.ok ? `chunks:${reply.chunks.length}` : 'tts-failed');
         mark('burbujaAudio', reply.ok ? `chunks:${reply.chunks.length}` : 'tts-failed');
         try {
           if (reply.ok) await playChunks(reply.chunks);
