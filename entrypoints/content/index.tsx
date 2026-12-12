@@ -158,7 +158,7 @@ export default defineContentScript({
         if (import.meta.env.WXT_E2E === '1') {
           const mp3 = (c: ArrayBuffer | string) => {
             const b = new Uint8Array(typeof c === 'string' ? fromBase64(c) : c);
-            return b.length > 3 && ((b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0));
+            return b.length > 3 && ((b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0));
           };
           mark('burbujaTts', reply.ok ? `chunks:${reply.chunks.filter(mp3).length}/${reply.chunks.length}` : 'tts-failed');
         }
