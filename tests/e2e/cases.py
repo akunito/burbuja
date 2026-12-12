@@ -181,9 +181,10 @@ def listen(d):
     wait(d, lambda: 'on' in (q(d, '[data-testid=listen]').get_attribute('class') or ''), msg='listen did not start')
     wait(d, lambda: 'on' not in (q(d, '[data-testid=listen]').get_attribute('class') or ''), 15, 'listen button stuck')
     # BUR-11: burbujaAudio ends as 'ended' also after a failed download (speechSynthesis fallback), so the
-    # download has its own mark, written once from the background's reply: Google TTS down must fail here.
+    # download has its own mark, chunks:<MP3 chunks>/<chunks>: Google TTS down, or a 200 that is not audio, fails here.
     tts = d.execute_script('return document.documentElement.dataset.burbujaTts') or ''
-    assert re.fullmatch(r'chunks:[1-9][0-9]*', tts), f'TTS download: {tts or "no mark"}'
+    m = re.fullmatch(r'chunks:([0-9]+)/([0-9]+)', tts)
+    assert m and m[1] == m[2] and int(m[1]) >= 1, f'TTS download: {tts or "no mark"}'
     state = d.execute_script('return document.documentElement.dataset.burbujaAudio') or ''
     assert state.startswith(('ended', 'error:NotAllowedError')), state
 

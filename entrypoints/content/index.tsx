@@ -6,6 +6,7 @@ import { render } from 'preact';
 import { browser } from 'wxt/browser';
 import { createShadowRootUi, type ShadowRootContentScriptUi } from 'wxt/utils/content-script-ui/shadow-root';
 import { playChunks, primeAudio, speakFallback, stopAudio } from '../../src/audio';
+import { fromBase64 } from '../../src/tts';
 import type { EngineId } from '../../src/engines/types';
 import { uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
@@ -152,9 +153,15 @@ export default defineContentScript({
         paint();
         const reply = await send<TtsReply>({ type: 'tts', text: r.text, lang: r.to }).catch(() => ({ ok: false }) as TtsReply);
         if (!view.speaking) return;
-        // burbujaTts is written once per reply and never overwritten: the e2e needs the download's outcome, and
-        // burbujaAudio ends as 'ended' after the speechSynthesis fallback too (BUR-11).
-        mark('burbujaTts', reply.ok ? `chunks:${reply.chunks.length}` : 'tts-failed');
+        // burbujaTts = the download's outcome, set once per reply (burbujaAudio ends as 'ended' after the speechSynthesis
+        // fallback too): chunks:<MP3 chunks>/<chunks>, so a 200 that is not audio (consent page, empty body) shows (BUR-11).
+        if (import.meta.env.WXT_E2E === '1') {
+          const mp3 = (c: ArrayBuffer | string) => {
+            const b = new Uint8Array(typeof c === 'string' ? fromBase64(c) : c);
+            return b.length > 3 && ((b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0));
+          };
+          mark('burbujaTts', reply.ok ? `chunks:${reply.chunks.filter(mp3).length}/${reply.chunks.length}` : 'tts-failed');
+        }
         mark('burbujaAudio', reply.ok ? `chunks:${reply.chunks.length}` : 'tts-failed');
         try {
           if (reply.ok) await playChunks(reply.chunks);
