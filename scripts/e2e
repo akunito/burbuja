@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs tests/e2e/*.py against the host's Zen (or $BROWSER_BIN) headless, inside a container.
 # Fresh throwaway profile every run: never touches the user's Zen profile.
+# E2E_ENGINES: replay (default; recorded replies, tests/e2e/engines_mock.py) | live (real Google/Bing) |
+# record (live, and saves the replies into tests/e2e/fixtures/engines.json).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # geckodriver wants the ELF, not the Nix bash wrapper: bin/zen-beta -> bin/.zen-beta-wrapped -> lib/zen-bin-*/zen.
@@ -12,9 +14,20 @@ docker build -q -t burbuja-e2e tests/e2e >/dev/null
 # open shadow root so Selenium can look inside; never ship this build
 WXT_E2E=1 ./scripts/npm run build:firefox >/dev/null
 mkdir -p .output/e2e
-BLOCK=()
-# E2E_BLOCK_GOOGLE=1: Google hosts resolve to loopback → real connection failures → fallback path
-[ "${E2E_BLOCK_GOOGLE:-0}" = 1 ] && BLOCK=(--add-host translate-pa.googleapis.com:127.0.0.1 --add-host translate.googleapis.com:127.0.0.1 -e E2E_BLOCK_GOOGLE=1)
-exec docker run --rm "${BLOCK[@]}" -v /nix:/nix:ro -v "${PWD}:/app" -w /app --user 0:0 --memory 4g --cpus 4 --shm-size 1g \
+ENGINES="${E2E_ENGINES:-replay}"
+case "$ENGINES" in replay|live|record) ;; *) echo "E2E_ENGINES must be replay, live or record" >&2; exit 2 ;; esac
+NET=(-e E2E_ENGINES="$ENGINES")
+UP=""
+for h in translate-pa.googleapis.com translate.googleapis.com translate.google.com edge.microsoft.com api-free.deepl.com api.deepl.com; do
+  if [ "${E2E_BLOCK_GOOGLE:-0}" = 1 ] && [[ $h == translate-pa.googleapis.com || $h == translate.googleapis.com ]]; then
+    # E2E_BLOCK_GOOGLE=1: Google hosts resolve to loopback, nothing listens there → real connection failures → fallback path
+    NET+=(--add-host "$h:127.0.0.1")
+  elif [ "$ENGINES" != live ]; then
+    NET+=(--add-host "$h:127.0.0.2")  # engines_mock.py
+    [ "$ENGINES" = record ] && UP+="$h=$(getent ahostsv4 "$h" | awk 'NR==1{print $1}'),"
+  fi
+done
+[ "${E2E_BLOCK_GOOGLE:-0}" = 1 ] && NET+=(-e E2E_BLOCK_GOOGLE=1)
+exec docker run --rm "${NET[@]}" -e E2E_UPSTREAM="$UP" -v /nix:/nix:ro -v "${PWD}:/app" -w /app --user 0:0 --memory 4g --cpus 4 --shm-size 1g \
   -e BROWSER_BIN="$BIN" -e MOZ_HEADLESS=1 -e HOME=/tmp -e LD_LIBRARY_PATH="$LIBS" \
   burbuja-e2e python -u -m tests.e2e.run "$@"

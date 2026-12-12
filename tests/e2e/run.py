@@ -6,6 +6,7 @@ from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
 OUT = '/app/.output/e2e'
+ENGINES = os.environ.get('E2E_ENGINES', 'replay')  # replay | record | live
 
 
 def xpi() -> str:
@@ -29,6 +30,8 @@ def driver():
     # fixed internal UUID so tests can open moz-extension://…/options.html
     o.set_preference('extensions.webextensions.uuids', '{"burbuja@akunito.com":"0b0b0b0b-0000-4000-8000-000000000001"}')
     o.set_preference('devtools.console.stdout.chrome', True)
+    if ENGINES != 'live':
+        o.accept_insecure_certs = True  # engine hosts answer from tests/e2e/engines_mock.py with a self-signed cert
     # --allow-system-access: chrome context, used to open moz-extension:// pages
     svc = Service('/usr/local/bin/geckodriver', log_output=f'{OUT}/geckodriver.log', service_args=['--allow-system-access'])
     d = webdriver.Firefox(options=o, service=svc)
@@ -46,12 +49,16 @@ def serve_pages():
 
 def main(names):
     serve_pages()
+    mock = None
+    if ENGINES != 'live':
+        from tests.e2e.engines_mock import Mock
+        mock = Mock(ENGINES).start()
     import tests.e2e.cases as cases
     d = driver()
     failed = 0
     try:
         addon = d.install_addon(xpi(), temporary=True)
-        print('addon installed:', addon, '| browser', d.capabilities.get('browserName'), d.capabilities.get('browserVersion'))
+        print('addon installed:', addon, '| browser', d.capabilities.get('browserName'), d.capabilities.get('browserVersion'), '| engines', ENGINES)
         default = cases.BLOCKED if os.environ.get('E2E_BLOCK_GOOGLE') == '1' else cases.ALL
         for name in names or default:
             t0 = time.perf_counter()
@@ -64,6 +71,14 @@ def main(names):
                 print(f'FAIL {name}\n{traceback.format_exc()}')
     finally:
         d.quit()
+    if mock and mock.mode == 'record':
+        mock.save()
+        print(f'recorded {mock.recorded} engine replies into tests/e2e/fixtures/engines.json')
+    if mock and mock.misses:
+        failed += 1
+        for k in sorted(set(mock.misses)):
+            print(f'MISS {k[:200]}')
+        print('FAIL engine replies not recorded: E2E_ENGINES=record ./scripts/e2e <cases> (live calls), review and commit the fixture')
     sys.exit(1 if failed else 0)
 
 

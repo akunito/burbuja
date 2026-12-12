@@ -155,11 +155,16 @@ Load the Firefox build temporarily from `about:debugging` → This Firefox → L
 ### Tests
 
 ```bash
+scripts/gate                 # typecheck, unit tests, builds, repo rules, web-ext lint (pre-push hook)
+scripts/gate --full          # + the Zen e2e below on recorded engine replies
+git config core.hooksPath .githooks   # once per clone: run scripts/gate on every push
 ./scripts/npm test           # unit tests on captured engine responses
 ./scripts/npm run smoke      # live canary against Google/Bing/TTS
-./scripts/e2e                # real input in Zen (headless, throwaway profile, host Zen from /nix)
+./scripts/e2e                # real input in Zen (headless, throwaway profile, host Zen from /nix), recorded engine replies
+E2E_ENGINES=live ./scripts/e2e     # the same against the real Google/Bing
+E2E_ENGINES=record ./scripts/e2e   # live, and rewrites tests/e2e/fixtures/engines.json
 E2E_BLOCK_GOOGLE=1 ./scripts/e2e   # Google unreachable → fallback must answer
-./scripts/e2e screenshots    # regenerates docs/screenshots/ (not part of the suite)
+E2E_ENGINES=live ./scripts/e2e screenshots   # regenerates docs/screenshots/ (not part of the suite)
 ```
 
 ### AMO reviewers

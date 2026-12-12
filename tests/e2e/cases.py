@@ -1,4 +1,4 @@
-"""Real input against the built add-on in Zen. Engines are LIVE (Google/Bing)."""
+"""Real input against the built add-on in Zen. Engines: recorded replies by default, live with E2E_ENGINES=live."""
 import time
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.actions.action_builder import ActionBuilder

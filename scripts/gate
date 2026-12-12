@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# The one "is it shippable" command. Fast tier (pre-push): typecheck, unit tests, both builds, repo rules
+# (scripts/checks.mjs, self-tested) and web-ext lint against its baseline — one node container.
+# --full first runs the Zen e2e on recorded engine replies, normal + Google blocked (needs the host Zen in /nix:
+# DESK/X13), then the fast tier, so .output ends as a release build, never the WXT_E2E one.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+FULL=0
+case "${1:-}" in --full) FULL=1 ;; '') ;; *) echo "usage: scripts/gate [--full]" >&2; exit 2 ;; esac
+[ -d node_modules ] || ./scripts/npm ci --no-audit --no-fund
+if [ "$FULL" = 1 ]; then
+  E2E_ENGINES=replay ./scripts/e2e
+  E2E_ENGINES=replay E2E_BLOCK_GOOGLE=1 ./scripts/e2e
+fi
+./scripts/npm run -s gate
+echo "gate: pass ($([ "$FULL" = 1 ] && echo full || echo fast))"
