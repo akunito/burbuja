@@ -1,3 +1,21 @@
 #!/usr/bin/env bash
 # Enable once per clone: git config core.hooksPath .githooks
-exec "$(git rev-parse --show-toplevel)/scripts/gate"
+# scripts/gate checks the working tree, so the tree must BE what is pushed: every pushed ref == HEAD, tree clean.
+set -euo pipefail
+unset $(git rev-parse --local-env-vars)  # GIT_DIR & co. are exported to hooks; nothing below may act on them
+top=$(git rev-parse --show-toplevel)
+head=$(git rev-parse HEAD)
+gate=0
+while read -r lref lsha rref rsha; do
+  [[ $lsha =~ ^0+$ ]] && continue  # remote ref deletion: nothing to gate
+  c=$(git rev-parse "$lsha^{commit}" 2>/dev/null) || continue  # tag of a non-commit
+  [ "$c" = "$head" ] || { echo "pre-push: $lref is ${c:0:12}, not HEAD ${head:0:12}; the gate checks the working tree — check out what you push" >&2; exit 1; }
+  gate=1
+done
+[ "$gate" = 1 ] || exit 0
+if [ -n "$(git -C "$top" status --porcelain)" ]; then
+  echo "pre-push: uncommitted or untracked changes would be gated instead of the pushed commit — commit or 'git stash -u' first" >&2
+  git -C "$top" status --short >&2
+  exit 1
+fi
+exec "$top/scripts/gate"

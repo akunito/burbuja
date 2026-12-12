@@ -4,6 +4,7 @@
 # E2E_ENGINES: replay (default; recorded replies, tests/e2e/engines_mock.py) | live (real Google/Bing) |
 # record (live, and saves the replies into tests/e2e/fixtures/engines.json).
 set -euo pipefail
+unset $(git rev-parse --local-env-vars 2>/dev/null)  # under a git hook GIT_DIR & co. point at the real repo
 cd "$(dirname "$0")/.."
 # geckodriver wants the ELF, not the Nix bash wrapper: bin/zen-beta -> bin/.zen-beta-wrapped -> lib/zen-bin-*/zen.
 W="$(readlink -f "$HOME/.nix-profile/bin/zen-beta")"
@@ -28,6 +29,8 @@ for h in translate-pa.googleapis.com translate.googleapis.com translate.google.c
   fi
 done
 [ "${E2E_BLOCK_GOOGLE:-0}" = 1 ] && NET+=(-e E2E_BLOCK_GOOGLE=1)
+# replay never needs the internet: a host missing from the list above fails instead of reaching the real service
+[ "$ENGINES" = replay ] && NET+=(--network none)
 exec docker run --rm "${NET[@]}" -e E2E_UPSTREAM="$UP" -v /nix:/nix:ro -v "${PWD}:/app" -w /app --user 0:0 --memory 4g --cpus 4 --shm-size 1g \
   -e BROWSER_BIN="$BIN" -e MOZ_HEADLESS=1 -e HOME=/tmp -e LD_LIBRARY_PATH="$LIBS" \
   burbuja-e2e python -u -m tests.e2e.run "$@"

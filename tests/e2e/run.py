@@ -78,7 +78,7 @@ def main(names):
         failed += 1
         for k in sorted(set(mock.misses)):
             print(f'MISS {k[:200]}')
-        print('FAIL engine replies not recorded: E2E_ENGINES=record ./scripts/e2e <cases> (live calls), review and commit the fixture')
+        print('FAIL engine replies not recorded (replay) or not 2xx (record): E2E_ENGINES=record ./scripts/e2e <cases> (live calls), review and commit the fixture')
     sys.exit(1 if failed else 0)
 
 

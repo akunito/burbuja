@@ -1,7 +1,8 @@
 """Engine endpoints for the e2e. scripts/e2e points the engine hosts at 127.0.0.2 (--add-host) and the browser
 accepts the self-signed cert (acceptInsecureCerts), so the built add-on talks to this server unchanged.
 replay: answer from tests/e2e/fixtures/engines.json; a request with no recording is a MISS and fails the run.
-record: forward to the real host (IPs resolved on the host, E2E_UPSTREAM) and save what came back."""
+record: forward to the real host (IPs resolved on the host, E2E_UPSTREAM) and save the 2xx replies; any other
+status is a MISS."""
 import base64, hashlib, http.client, json, os, socket, ssl, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -47,10 +48,11 @@ class Mock:
         if self.mode == 'record':
             rec = self.fetch(h, host, body)
             with self.lock:
-                self.db[k] = rec
-                self.recorded += 1
-            if not 200 <= rec['status'] < 300:
-                print(f'   record: {rec["status"]} for {k[:160]}')
+                if 200 <= rec['status'] < 300:
+                    self.db[k] = rec
+                    self.recorded += 1
+                else:  # an error reply would be replayed for ever: not stored, fails the run
+                    self.misses.append(f'{k} (upstream {rec["status"]})')
         elif rec is None:
             with self.lock:
                 self.misses.append(k)

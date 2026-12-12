@@ -4,10 +4,12 @@
 # --full first runs the Zen e2e on recorded engine replies, normal + Google blocked (needs the host Zen in /nix:
 # DESK/X13), then the fast tier, so .output ends as a release build, never the WXT_E2E one.
 set -euo pipefail
+unset $(git rev-parse --local-env-vars 2>/dev/null)  # under a git hook GIT_DIR & co. point at the real repo
 cd "$(dirname "$0")/.."
 FULL=0
 case "${1:-}" in --full) FULL=1 ;; '') ;; *) echo "usage: scripts/gate [--full]" >&2; exit 2 ;; esac
-[ -d node_modules ] || ./scripts/npm ci --no-audit --no-fund
+# reinstall when package-lock.json changed (pull, branch switch) since the last npm ci
+[ node_modules/.package-lock.json -nt package-lock.json ] || ./scripts/npm ci --no-audit --no-fund
 if [ "$FULL" = 1 ]; then
   E2E_ENGINES=replay ./scripts/e2e
   E2E_ENGINES=replay E2E_BLOCK_GOOGLE=1 ./scripts/e2e

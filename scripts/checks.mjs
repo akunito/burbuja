@@ -63,11 +63,15 @@ function walk(dir) {
 
 function run() {
   const v = [];
-  for (const f of readdirSync('entrypoints/content').filter((n) => n.endsWith('.css'))) {
+  const css = readdirSync('entrypoints/content').filter((n) => n.endsWith('.css'));
+  if (!css.length) v.push('no CSS in entrypoints/content — point pxOnly in scripts/checks.mjs at where the bubble CSS lives');
+  for (const f of css) {
     const p = `entrypoints/content/${f}`;
     v.push(...pxOnly(p, readFileSync(p, 'utf8')));
   }
-  for (const f of [...walk('src'), ...walk('entrypoints')]) v.push(...syncOnlyInSettings(f, readFileSync(f, 'utf8')));
+  const srcs = [...walk('src'), ...walk('entrypoints')];
+  if (!srcs.some((f) => f === 'src/settings.ts')) v.push('src/settings.ts not found — point syncOnlyInSettings in scripts/checks.mjs at the settings module');
+  for (const f of srcs) v.push(...syncOnlyInSettings(f, readFileSync(f, 'utf8')));
   for (const p of ['.output/firefox-mv2/content-scripts/content.js', '.output/chrome-mv3/content-scripts/content.js']) {
     const js = readFileSync(p, 'utf8');
     v.push(...contentNoEngineHosts(p, js), ...noE2eBuild(p, js));
@@ -86,7 +90,8 @@ function selfTest() {
   const cases = [
     ['pxOnly bad', pxOnly('x.css', '.a { font-size: 1.2rem; margin: .5em }').length === 2],
     ['pxOnly good', pxOnly('x.css', '/* 1rem in a comment */ .a { width: 28px; transition: all 120ms }').length === 0],
-    ['contentNoEngineHosts bad', contentNoEngineHosts('c.js', 'fetch(`https://edge.microsoft.com/translate`)').length === 1],
+    ...['translate-pa.googleapis.com', 'translate.googleapis.com', 'translate.google.com', 'edge.microsoft.com', 'api-free.deepl.com', 'api.deepl.com']
+      .map((h) => [`contentNoEngineHosts bad ${h}`, contentNoEngineHosts('c.js', `fetch("https://${h}/x")`).length === 1]),
     ['contentNoEngineHosts good', contentNoEngineHosts('c.js', 'browser.runtime.sendMessage(m)').length === 0],
     ['noE2eBuild bad', noE2eBuild('c.js', 'document.documentElement.dataset.burbuja=`loaded`').length === 1],
     ['noE2eBuild good', noE2eBuild('c.js', 'e.dataset[t]=n').length === 0],
