@@ -2,8 +2,13 @@
 # Node never runs on the host (dotfiles rule): every npm/npx call goes through a throwaway container.
 # Rootless docker: container root == host user, so node_modules/.output stay owned by the user.
 set -euo pipefail
+# Exact Node and npm (11.9.0) of AMO's default reviewer environment, so a reviewer's build matches ours.
+IMAGE=node:24.14.0-bookworm@sha256:5a593d74b632d1c6f816457477b6819760e13624455d587eef0fa418c8d0777b
 cd "$(dirname "$0")/.."
+# Only scripts/release sets this, for the container of release.mjs; the gate never sees the credentials. That container also
+# runs the npm ci of the pre-upload rebuild: release.mjs does not hand them on, but its parent process still holds them.
+CREDS=(); [ "${AMO_UPLOAD:-}" = 1 ] && CREDS=(-e WEB_EXT_API_KEY -e WEB_EXT_API_SECRET)
 TTY=(); [ -t 0 ] && TTY=(-it)
 exec docker run --rm "${TTY[@]}" -v "${PWD}:/app" -w /app --user 0:0 --memory 4g --cpus 6 \
-  -e CI="${CI:-}" -e npm_config_update_notifier=false -e WXT_E2E -e WEB_EXT_API_KEY -e WEB_EXT_API_SECRET \
-  node:22-bookworm "${NPM_BIN:-npm}" "$@"
+  -e CI="${CI:-}" -e npm_config_update_notifier=false -e WXT_E2E "${CREDS[@]}" \
+  "$IMAGE" "${NPM_BIN:-npm}" "$@"

@@ -12,11 +12,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24.14.0 # keep equal to scripts/npm
           cache: npm
       - run: npm ci
-      - run: npm run check
-      - run: npm test
-      - run: npm run build
-      - name: web-ext lint (0 errors required)
-        run: npx web-ext lint --source-dir .output/firefox-mv2 --self-hosted --warnings-as-errors=false
+      - run: npm run gate

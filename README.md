@@ -2,7 +2,7 @@
 
 <p align="center">
   Translate selected text in a bubble, in <b>Firefox</b> and <b>Zen</b>.<br>
-  Select text on any page, click the small icon, read the translation. Dark by default, nothing collected.
+  Select text on any page, click the small icon, read the translation. Dark by default, no account, no telemetry.
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
 
 Burbuja is a small browser extension that translates **what you select**, where you are reading it. No new tab, no copy and paste, no page rewritten: a bubble opens next to the text and closes with <kbd>Esc</kbd> or a click outside.
 
-It uses the **free Google Translate endpoints** first and falls back to **Bing** by itself when Google does not answer; **DeepL** joins the chain if you give it your own free API key. There is no Burbuja server, no account and no telemetry: the text you select goes only to the translation engines you enable, and nothing else leaves your browser.
+It uses the **free Google Translate endpoints** first and falls back to **Bing** by itself when Google does not answer; **DeepL** joins the chain if you give it your own free API key. There is no Burbuja server, no account and no telemetry: the text you select goes only to the translation engines you enable, and only when you ask for a translation ([privacy policy](docs/privacy-policy.md)).
 
 Licence: **MPL-2.0**, the same as the projects the engine code comes from.
 
@@ -43,23 +43,29 @@ Licence: **MPL-2.0**, the same as the projects the engine code comes from.
 - **Swap** — one click turns it around and translates the result back.
 - **Engines with automatic fallback** — Google → Google (alt) → Bing → DeepL. If one fails the next one answers; the chip at the bottom says which one did, and its menu re-runs the text with another engine.
 - **Dictionary for single words** — select one word and you also get its meanings by part of speech.
-- **Listen** (Google text-to-speech) and **copy** the translation.
+- **Listen** (Google text-to-speech, or your browser's own voices if you switch both Google engines off) and **copy** the translation.
 - **Dark, light or system theme**; the page's own styles never leak into the bubble.
 - **Excluded sites**, a maximum selection length, and selections inside text fields ignored by default.
 - **Interface in English, Spanish and Polish**, following the browser.
 
 ## Requirements
 
-- **Firefox 140 or newer**, or **Zen** (current versions are fine). Firefox for Android 142+ is accepted by the manifest but not tested.
+- **Firefox 140 or newer** on a computer, or **Zen** (current versions are fine). Not for Firefox for Android.
 - An internet connection: the translation itself is done by Google, Bing or DeepL.
 
 ## Installation
 
+### From addons.mozilla.org
+
+Not available yet: the listing on addons.mozilla.org is being prepared. When it is published, its link will be here and that will be the way to install Burbuja; until then use the signed file below. A Burbuja installed from the signed file moves to the addons.mozilla.org version by itself and keeps its settings.
+
+### From the signed file
+
 1. **Download `burbuja-<version>.xpi`** from the [latest release](https://github.com/akunito/burbuja/releases/latest).
 2. **Open it with Firefox or Zen**: clicking the downloaded file is usually enough; otherwise drag it onto a browser window, or *about:addons* → gear menu → *Install Add-on From File…*.
-3. **Accept the prompt.** The browser shows the permissions: access to the translation sites and that the text you select is sent to translation services. Click *Add*.
+3. **Accept the prompt.** The browser shows the permissions: access to the sites you visit, needed to read your selection there, and that website content (the text you select) is shared. Click *Add*.
 
-Updates arrive by themselves: the browser checks `updates.json` on this repository's GitHub Pages and installs new signed versions like any other add-on.
+Updates arrive by themselves, like for any other add-on. Version 0.1.0 checks `updates.json` on this repository's GitHub Pages; later versions are updated by addons.mozilla.org.
 
 ## Using it
 
@@ -99,26 +105,28 @@ The Google and Bing endpoints are free and unofficial: they can change without n
 
 ## Options
 
-*about:addons* → Burbuja → *Options* (Preferences), or the ⚙ button in the bubble. Every change saves itself.
+*about:addons* → Burbuja → *Options* (Preferences), or the ⚙ button in the bubble. Every change saves itself, except the DeepL key, which has a *Save* button.
 
 <p align="center">
   <img src="docs/screenshots/options.png" width="560" alt="The options page: languages, engines with order and test buttons, DeepL key, theme and behaviour">
 </p>
 
 - **Languages** — *Translate into* (default: the browser's language) and *When the text is already in that language, translate into* (default: English; *Off* to disable).
-- **Engines** — enable, order and test each engine; the **DeepL API key** is stored only on this device (`storage.local`, never synced).
+- **Engines** — enable, order and test each engine; the **DeepL API key** is stored only on this device (`storage.local`, never synced). When you save one, the browser asks whether Burbuja may send it to DeepL; without that permission DeepL is skipped.
 - **Appearance** — theme: dark (default), light or system.
 - **Behaviour** — when text is selected: show the small icon, or nothing and translate only with the shortcut; maximum characters per selection (5000); ignore selections inside text fields; show dictionary entries for single words; sites where Burbuja is disabled (one per line).
 
 ## Privacy
 
-Burbuja collects **nothing**: no statistics, no analytics, no account, no server of its own. Settings stay in your browser.
+The developer of Burbuja receives **nothing**: no statistics, no analytics, no account, no server of its own. The translation services do receive the text you translate, which is why the browser's install prompt lists *website content*. Full text, in English and Spanish: [privacy policy](docs/privacy-policy.md).
 
 The text you select is sent only to the translation engines you have enabled, and only when you ask for a translation:
 
-- **translate-pa.googleapis.com**, **translate.googleapis.com** — Google Translate (and **translate.google.com** for text-to-speech when you press listen).
+- **translate-pa.googleapis.com**, **translate.googleapis.com** — Google Translate (and **translate.google.com** for text-to-speech when you press listen; not used if both Google engines are off).
 - **edge.microsoft.com** — the Bing fallback.
-- **api-free.deepl.com** / **api.deepl.com** — only if you entered a DeepL key.
+- **api-free.deepl.com** / **api.deepl.com** — only if you saved a DeepL key and allowed sending it.
+
+Settings are in the browser's sync storage, so Firefox Sync copies them to your other devices if you use it for add-ons; the DeepL key never leaves this device except to DeepL.
 
 Those services have their own privacy policies. Do not translate text you would not paste into Google Translate yourself; add sites where you never want the icon to *excluded sites*.
 
@@ -137,11 +145,11 @@ No. Google and Bing need no key. DeepL is optional and only used with your own f
 Open the signed `.xpi` from the [latest release](https://github.com/akunito/burbuja/releases/latest) again and accept the install. Do not remove the add-on first: reinstalling keeps your settings and DeepL key, removing deletes them. This happens when a temporary copy with the same id (loaded from `about:debugging`) was active while the signed one was installed and the browser then closed without a clean shutdown (power off, crash): Firefox only re-shows the installed copy when the temporary one is removed during a clean shutdown.
 
 **Listen does not play.**
-It uses Google's text-to-speech and falls back to the browser's own speech voices when Google does not start playing within 2 seconds. Check that the tab is not muted.
+It uses Google's text-to-speech and falls back to the browser's own speech voices when Google does not start playing within 2 seconds, or when both Google engines are switched off. Check that the tab is not muted.
 
 ## Building from source
 
-Nothing runs on the host: every npm command goes through a throwaway `node:22-bookworm` container.
+Nothing runs on the host: every npm command goes through a throwaway Node 24.14.0 container, pinned by digest in `scripts/npm`.
 
 ```bash
 ./scripts/npm ci
@@ -165,18 +173,26 @@ E2E_ENGINES=live ./scripts/e2e     # the same against the real Google/Bing
 E2E_ENGINES=record ./scripts/e2e   # live, and rewrites tests/e2e/fixtures/engines.json
 E2E_BLOCK_GOOGLE=1 ./scripts/e2e   # Google unreachable → fallback must answer
 E2E_ENGINES=live ./scripts/e2e screenshots   # regenerates docs/screenshots/ (not part of the suite)
+./scripts/e2e migration      # the signed 0.1.0 updates to this version and then follows addons.mozilla.org, settings kept
+scripts/release --dry-run    # everything of an addons.mozilla.org submission but the upload (docs/amo-listing.md)
 ```
 
 ### AMO reviewers
 
-Requirements: Node 22 and npm 10 (or Docker). From the unpacked source archive:
+Build environment: Linux (Debian 12 container), Node 24.14.0 with its npm 11.9.0, which are the versions of the default AMO reviewer environment. The build is checked on x86-64; the default reviewer machine is ARM64, for which the lockfile has the native tools, but that has not been tried. From the unpacked source archive:
 
 ```bash
 npm ci
-npx wxt build -b firefox     # output: .output/firefox-mv2
+npx wxt build -b firefox     # output: .output/firefox-mv2, byte for byte the submitted package
 ```
 
-The same with Docker only: `docker run --rm -v "$PWD:/app" -w /app node:22-bookworm sh -c 'npm ci && npx wxt build -b firefox'`.
+The same with Docker only, in the exact image the release is built with:
+
+```bash
+docker run --rm -v "$PWD:/app" -w /app node:24.14.0-bookworm@sha256:5a593d74b632d1c6f816457477b6819760e13624455d587eef0fa418c8d0777b sh -c 'npm ci && npx wxt build -b firefox'
+```
+
+All dependencies come from the npm registry at the versions in `package-lock.json`; the only one that ends up in the add-on, besides WXT's own runtime, is Preact. `scripts/release` makes the same rebuild from the source archive and stops if one byte differs. Tests and `docs/` are only in the [repository](https://github.com/akunito/burbuja), not in the archive.
 
 Repository layout:
 
@@ -188,7 +204,7 @@ Repository layout:
 | `src/engines/` | Google, Bing and DeepL adapters and the fallback chain |
 | `public/_locales/` | interface strings (en, es, pl) |
 | `tests/` | unit tests, live smoke canary, Zen e2e (`tests/e2e`) |
-| `scripts/` | docker wrappers for npm/npx and the e2e runner |
+| `scripts/` | docker wrappers for npm/npx, the e2e runner, the gate and the release |
 
 Issues and pull requests are welcome here. Fixes to the free Google or Bing endpoints are worth sending upstream too, to [Simple Translate](https://github.com/sienori/simple-translate) and [TWP](https://github.com/FilipePS/Traduzir-paginas-web).
 

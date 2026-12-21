@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Runs tests/e2e/*.py against the host's Zen (or $BROWSER_BIN) headless, inside a container.
+# `scripts/e2e migration`: the signed 0.1.0 updating to this version and on to AMO.
 # Fresh throwaway profile every run: never touches the user's Zen profile.
 # E2E_ENGINES: replay (default; recorded replies, tests/e2e/engines_mock.py) | live (real Google/Bing) |
 # record (live, and saves the replies into tests/e2e/fixtures/engines.json).
@@ -12,9 +13,24 @@ BIN="${BROWSER_BIN:-$(readlink -f "$(dirname "$W")/.zen-beta-wrapped")}"
 # Bypassing the wrapper also drops its LD_LIBRARY_PATH (libpulseaudio, libcanberra…): replay those entries.
 LIBS="$(grep -a -o "^LD_LIBRARY_PATH='[^']*'" "$W" | cut -d"'" -f2 | paste -sd: -)"
 docker build -q -t burbuja-e2e tests/e2e >/dev/null
-# open shadow root so Selenium can look inside; never ship this build
-WXT_E2E=1 ./scripts/npm run build:firefox >/dev/null
 mkdir -p .output/e2e
+MODULE=tests.e2e.run
+MIGRATION_HOSTS=""
+if [ "${1:-}" = migration ]; then
+  # update path of the self-distributed 0.1.0 to AMO (tests/e2e/migration.py), on the release package
+  MODULE=tests.e2e.migration
+  MIGRATION_HOSTS="akunito.github.io addons.mozilla.org versioncheck.addons.mozilla.org versioncheck-bg.addons.mozilla.org services.addons.mozilla.org"
+  ./scripts/npm run zip >/dev/null
+  # what 0.1.0 polls today, then edited by the real handover script
+  echo '{"addons":{"burbuja@akunito.com":{"updates":[{"version":"0.1.0","update_link":"https://github.com/akunito/burbuja/releases/download/v0.1.0/burbuja-0.1.0.xpi"}]}}}' > .output/e2e/updates.json
+  NPM_BIN=node ./scripts/npm --import ./tests/e2e/fake_amo.mjs scripts/ci/updates-json.mjs "$(sed -n 's/^  "version": "\(.*\)",$/\1/p' package.json)" .output/e2e/updates.json
+  OLD=.output/e2e/burbuja-0.1.0.xpi
+  [ -f "$OLD" ] || curl -fsSL -o "$OLD" https://github.com/akunito/burbuja/releases/download/v0.1.0/burbuja-0.1.0.xpi
+  echo "4cdfc68981733913f2e327de0e886db7d0c342da7b792190f82a3947d18d00f8  $OLD" | sha256sum -c --quiet
+else
+  # open shadow root so Selenium can look inside; never ship this build
+  WXT_E2E=1 ./scripts/npm run build:firefox >/dev/null
+fi
 ENGINES="${E2E_ENGINES:-replay}"
 case "$ENGINES" in replay|live|record) ;; *) echo "E2E_ENGINES must be replay, live or record" >&2; exit 2 ;; esac
 NET=(-e E2E_ENGINES="$ENGINES")
@@ -28,9 +44,10 @@ for h in translate-pa.googleapis.com translate.googleapis.com translate.google.c
     [ "$ENGINES" = record ] && UP+="$h=$(getent ahostsv4 "$h" | awk 'NR==1{print $1}'),"
   fi
 done
+for h in $MIGRATION_HOSTS; do NET+=(--add-host "$h:127.0.0.2"); done
 [ "${E2E_BLOCK_GOOGLE:-0}" = 1 ] && NET+=(-e E2E_BLOCK_GOOGLE=1)
 # replay never needs the internet: a host missing from the list above fails instead of reaching the real service
 [ "$ENGINES" = replay ] && NET+=(--network none)
 exec docker run --rm "${NET[@]}" -e E2E_UPSTREAM="$UP" -v /nix:/nix:ro -v "${PWD}:/app" -w /app --user 0:0 --memory 4g --cpus 4 --shm-size 1g \
   -e BROWSER_BIN="$BIN" -e MOZ_HEADLESS=1 -e HOME=/tmp -e LD_LIBRARY_PATH="$LIBS" \
-  burbuja-e2e python -u -m tests.e2e.run "$@"
+  burbuja-e2e python -u -m "$MODULE" "$@"

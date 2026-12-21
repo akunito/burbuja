@@ -1,4 +1,5 @@
 name: release
+# Needs a runner; without one (GitHub Actions disabled) the same submission is `scripts/release` on a workstation.
 on:
   push:
     tags: ['v*']
@@ -6,39 +7,44 @@ permissions:
   contents: write
 concurrency: release
 jobs:
-  sign:
+  amo:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24.14.0 # keep equal to scripts/npm
           cache: npm
       - run: npm ci
       - name: tag matches package.json
         run: test "v$(node -p 'require("./package.json").version')" = "${GITHUB_REF_NAME}"
-      - run: npm run check
-      - run: npm test
       - name: smoke (live engines)
         run: npm run smoke
-      - run: npm run build
-      - run: npx wxt zip -b firefox
-      - name: sign on AMO (unlisted)
+      - name: typecheck, unit tests, builds, repo rules
+        run: npm run gate
+      - name: submit to AMO (listed) and wait for the signed file
         env:
           WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
           WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
-        run: |
-          srcs=(.output/*-sources.zip)
-          npx web-ext sign --channel unlisted --source-dir .output/firefox-mv2 --upload-source-code "${srcs[0]}" \
-            --artifacts-dir web-ext-artifacts --approval-timeout 900000
-          xpis=(web-ext-artifacts/*.xpi)
-          mv "${xpis[0]}" "web-ext-artifacts/burbuja-${GITHUB_REF_NAME#v}.xpi"
+        run: npm run release
       - run: (cd .output/chrome-mv3 && zip -qr "../../web-ext-artifacts/burbuja-chrome-${GITHUB_REF_NAME#v}.zip" .)
       - uses: softprops/action-gh-release@v3
         with:
-          files: web-ext-artifacts/*
+          files: |
+            web-ext-artifacts/*.xpi
+            web-ext-artifacts/*.zip
           generate_release_notes: true
-      - name: publish updates.json (gh-pages)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/ci/updates-json.mjs "${GITHUB_REF_NAME#v}"
+      - uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: gh-pages
+      - name: hand 0.1.0 installs over to AMO (updates.json, once)
+        run: |
+          # an AMO entry is enough for ever; replacing a disabled one is a manual step (docs/amo-listing.md)
+          if grep -q 'https://addons.mozilla.org/' gh-pages/updates.json; then exit 0; fi
+          node scripts/ci/updates-json.mjs "${GITHUB_REF_NAME#v}" gh-pages/updates.json
+          cd gh-pages
+          git diff --quiet || {
+            git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -am "updates.json: hand over to AMO"
+            git push origin gh-pages
+          }

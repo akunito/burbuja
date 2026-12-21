@@ -1,4 +1,5 @@
 """Real input against the built add-on in Zen. Engines: recorded replies by default, live with E2E_ENGINES=live."""
+import functools
 import re
 import time
 from selenium.webdriver.common.action_chains import ActionChains
@@ -12,7 +13,7 @@ OUT = '/app/.output/e2e'
 
 ALL = ['loads', 'translate_paragraph', 'change_source', 'switch_engine', 'swap', 'word_dictionary', 'copy',
        'close_paths', 'input_ignored', 'hostile_page', 'listen',
-       'options_render', 'options_engine_test', 'options_target', 'options_excluded', 'options_shortcut_mode', 'options_light_theme']
+       'options_render', 'options_engine_test', 'options_deepl_consent', 'deepl_first_without_consent', 'options_target', 'options_excluded', 'options_shortcut_mode', 'options_light_theme']
 BLOCKED = ['fallback_when_google_blocked']
 OPTIONS = 'moz-extension://0b0b0b0b-0000-4000-8000-000000000001/options.html'
 
@@ -231,6 +232,119 @@ def options_engine_test(d):
     deepl_row.find_element(By.XPATH, './/button[last()]').click()
     res = wait(d, lambda: deepl_row.find_elements(By.CSS_SELECTOR, '.result'), 12, 'no test result')[0]
     assert 'bad' in res.get_attribute('class'), 'DeepL without key must fail: ' + res.text
+
+
+def answer_prompt(d, allow):
+    # The browser's own data-consent prompt (permissions.request). Its buttons ignore clicks for the first 500 ms.
+    with d.context(d.CONTEXT_CHROME):
+        n = wait(d, lambda: d.execute_script("const n=document.getElementById('addon-webext-permissions-notification');return n&&n.checkVisibility()&&n.textContent"), msg='no consent prompt')
+        time.sleep(0.7)
+        d.execute_script("const n=document.getElementById('addon-webext-permissions-notification');(arguments[0]?n.button:n.secondaryButton).click()", allow)
+        wait(d, lambda: d.execute_script("const n=document.getElementById('addon-webext-permissions-notification');return !n||!n.checkVisibility()"), msg='prompt still open')
+
+
+def deepl_test_class(d):
+    row = [r for r in d.find_elements(By.CSS_SELECTOR, '.engine') if r.find_element(By.CSS_SELECTOR, '.name').text == 'DeepL'][0]
+    for r in row.find_elements(By.CSS_SELECTOR, '.result'):
+        d.execute_script('arguments[0].className = "stale"', r)
+    row.find_element(By.XPATH, './/button[last()]').click()
+    return wait(d, lambda: row.find_elements(By.CSS_SELECTOR, '.result'), 12, 'no test result')[0].get_attribute('class')
+
+
+def set_deepl_key(d, v):
+    i = wait(d, lambda: d.find_elements(By.ID, 'deepl'))[0]
+    i.send_keys(Keys.CONTROL, 'a')  # clear() fires no input event, so the page would keep the old key
+    i.send_keys(v or Keys.DELETE)
+    opt(d, '#deepl-save').click()
+
+
+def withdraw_consent(d):
+    """What the switch in about:addons does."""
+    with d.context(d.CONTEXT_CHROME):
+        d.execute_async_script("""
+            const done = arguments[arguments.length - 1];
+            const { ExtensionPermissions } = ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
+            const id = 'burbuja@akunito.com';
+            ExtensionPermissions.remove(id, { permissions: [], origins: [], data_collection: ['authenticationInfo'] }, WebExtensionPolicy.getByID(id).extension).then(done, done);""")
+    time.sleep(0.2)
+
+
+def move_deepl(d, button, times):
+    for _ in range(times):
+        row = [r for r in d.find_elements(By.CSS_SELECTOR, '.engine') if r.find_element(By.CSS_SELECTOR, '.name').text == 'DeepL'][0]
+        row.find_element(By.XPATH, f'.//button[{button}]').click()
+        time.sleep(0.1)
+
+
+def deepl_first_without_consent(d):
+    """A 0.1.0 user with DeepL first and a saved key: after the update another engine answers, the bubble says why, and
+    Save + Allow with the same key brings DeepL back."""
+    goto_options(d)
+    set_deepl_key(d, 'e2e-key:fx')
+    answer_prompt(d, True)
+    wait(d, lambda: not opt(d, '#deepl-save').is_enabled(), msg='key not saved')
+    move_deepl(d, 1, 3)
+    withdraw_consent(d)
+    try:
+        d.get(f'{PAGES}/basic.html')
+        open_panel(d, 'pl')
+        assert q(d, '[data-testid=engine]').text.startswith('Google'), q(d, '[data-testid=engine]').text
+        note = q(d, '[data-testid=blocked]')
+        assert note and 'DeepL' in note.text and 'permission' in note.text, 'no note about the skipped DeepL'
+        assert note.find_element(By.CSS_SELECTOR, '.link').text == 'Settings'
+        d.save_screenshot(f'{OUT}/deepl-first-blocked.png')
+        goto_options(d)
+        d.refresh()
+        assert wait(d, lambda: d.find_elements(By.ID, 'deepl'))[0].get_attribute('value') == 'e2e-key:fx'
+        opt(d, '#deepl-save').click()  # same key, untouched
+        answer_prompt(d, True)
+        wait(d, lambda: not opt(d, '#deepl-save').is_enabled(), msg='consent not taken')
+        d.get(f'{PAGES}/basic.html')
+        open_panel(d, 'pl')
+        assert q(d, '[data-testid=engine]').text.startswith('DeepL'), q(d, '[data-testid=engine]').text
+        assert q(d, '[data-testid=blocked]') is None
+    finally:
+        goto_options(d)
+        d.refresh()
+        wait(d, lambda: d.find_elements(By.ID, 'deepl'))
+        move_deepl(d, 2, 3)
+        set_deepl_key(d, '')
+        withdraw_consent(d)
+
+
+def options_deepl_consent(d):
+    """The DeepL key leaves the browser only while the authenticationInfo data permission is granted. A request sent
+    without it is a MISS or a wrong 'ok' here. The DeepL reply in the fixture is hand-written from DeepL's API docs (no key to record with)."""
+    key = functools.partial(set_deepl_key, d)
+    goto_options(d)
+    key('e2e-key:fx')
+    answer_prompt(d, False)
+    assert opt(d, '#deepl-consent').is_displayed()
+    d.refresh()
+    assert wait(d, lambda: d.find_elements(By.ID, 'deepl'))[0].get_attribute('value') == '', 'key stored after a refusal'
+    assert 'bad' in deepl_test_class(d), 'DeepL answered without consent'
+    key('e2e-key:fx')
+    answer_prompt(d, True)
+    wait(d, lambda: not d.find_elements(By.ID, 'deepl-consent') and not opt(d, '#deepl-save').is_enabled(), msg='key not saved')
+    try:
+        assert 'ok' in deepl_test_class(d), 'DeepL with key and consent must answer'
+        withdraw_consent(d)
+        assert 'bad' in deepl_test_class(d), 'DeepL key still sent after the consent was withdrawn'
+        res = [r.text for r in d.find_elements(By.CSS_SELECTOR, '.engine .result')]
+        assert any('permission' in r for r in res), f'Test does not say why DeepL is off: {res}'
+        d.get(f'{PAGES}/basic.html')
+        open_panel(d, 'pl')
+        q(d, '[data-testid=engine]').click()
+        wait(d, lambda: q(d, '.menu [data-engine=deepl]')).click()
+        err = wait(d, lambda: q(d, '[data-testid=error]'), msg='no error for DeepL without permission')
+        assert 'DeepL' in err.text and 'permission' in err.text, f'the bubble does not say why DeepL failed: {err.text!r}'
+        d.save_screenshot(f'{OUT}/deepl-blocked.png')
+    finally:
+        goto_options(d)
+        d.refresh()
+        wait(d, lambda: d.find_elements(By.ID, 'deepl'))
+        key('')
+        wait(d, lambda: d.find_elements(By.CSS_SELECTOR, '.toast'), msg='not saved')
 
 
 def options_target(d):

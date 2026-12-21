@@ -44,6 +44,9 @@ class Mock:
         body = h.rfile.read(int(h.headers.get('Content-Length') or 0))
         host = (h.headers.get('Host') or '').split(':')[0]
         k = key(h.command, host, h.path, body)
+        if (h.headers.get('Origin') or '').startswith('moz-extension'):  # src/engines/types.ts ANONYMOUS
+            with self.lock:
+                self.misses.append(f'{k} (Origin gives the engine this installation\'s permanent uuid)')
         rec = self.db.get(k)
         if self.mode == 'record':
             rec = self.fetch(h, host, body)

@@ -15,6 +15,8 @@ export interface ChainRequest extends EngineRequest {
   engine?: EngineId;
   /** Used when the detected language already equals the target. '' = off. */
   secondLang?: string;
+  /** Private window: nothing of it may stay in the cache once the window is closed (AMO policy 6.3), and hits would mix sessions. */
+  noCache?: boolean;
 }
 
 const CACHE_MAX = 200;
@@ -46,12 +48,12 @@ export class Translator {
     if (!text) return { ok: false, aborted: false, attempts: [] };
     const base: EngineRequest = { text, from: req.from, to: req.to };
     const list = req.engine ? [req.engine] : this.order();
-    const first = await this.runList(list, base, signal, !!req.engine);
+    const first = await this.runList(list, base, signal, !!req.engine, !!req.noCache);
     const second = req.secondLang;
     if (first.ok && req.from === 'auto' && second && second !== req.to && first.detectedFrom === req.to) {
       const again = await this.runList(
         [first.engine, ...list.filter((id) => id !== first.engine)],
-        { text, from: first.detectedFrom, to: second }, signal, !!req.engine,
+        { text, from: first.detectedFrom, to: second }, signal, !!req.engine, !!req.noCache,
       );
       if (again.ok) {
         again.attempts = first.attempts.concat(again.attempts);
@@ -62,7 +64,7 @@ export class Translator {
     return first;
   }
 
-  private async runList(list: readonly EngineId[], req: EngineRequest, signal: AbortSignal, explicit: boolean): Promise<ChainResult> {
+  private async runList(list: readonly EngineId[], req: EngineRequest, signal: AbortSignal, explicit: boolean, noCache: boolean): Promise<ChainResult> {
     const attempts: Attempt[] = [];
     let candidate: (EngineResult & { engine: EngineId }) | undefined;
     for (const id of list) {
@@ -72,7 +74,7 @@ export class Translator {
       const why = engine.unavailable(req);
       if (why) { attempts.push({ engine: id, error: why, ms: 0 }); continue; }
 
-      const key = req.text.length <= CACHE_MAX_TEXT ? `${id}|${req.from}|${req.to}|${req.text}` : '';
+      const key = !noCache && req.text.length <= CACHE_MAX_TEXT ? `${id}|${req.from}|${req.to}|${req.text}` : '';
       let r = key ? this.cache.get(key) : undefined;
       const t0 = this.now();
       if (r) {

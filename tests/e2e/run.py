@@ -19,7 +19,7 @@ def xpi() -> str:
     return path
 
 
-def driver():
+def driver(prefs={}):
     o = Options()
     o.binary_location = os.environ['BROWSER_BIN']
     o.add_argument('-headless')
@@ -30,6 +30,8 @@ def driver():
     # fixed internal UUID so tests can open moz-extension://…/options.html
     o.set_preference('extensions.webextensions.uuids', '{"burbuja@akunito.com":"0b0b0b0b-0000-4000-8000-000000000001"}')
     o.set_preference('devtools.console.stdout.chrome', True)
+    for k, v in prefs.items():
+        o.set_preference(k, v)
     if ENGINES != 'live':
         o.accept_insecure_certs = True  # engine hosts answer from tests/e2e/engines_mock.py with a self-signed cert
     # --allow-system-access: chrome context, used to open moz-extension:// pages

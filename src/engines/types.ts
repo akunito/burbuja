@@ -7,7 +7,7 @@ export const ENGINE_IDS: readonly EngineId[] = ['google', 'google-gtx', 'bing', 
 
 export type ErrorKind =
   | 'network' | 'timeout' | 'rate_limited' | 'auth' | 'unsupported_lang' | 'bad_response' | 'empty'
-  | 'not_configured' | 'aborted' | 'http' | 'identical' | 'backoff';
+  | 'not_configured' | 'needs_permission' | 'aborted' | 'http' | 'identical' | 'backoff';
 
 export class EngineError extends Error {
   constructor(public kind: ErrorKind, public status = 0) {
@@ -47,9 +47,14 @@ export function httpError(status: number): EngineError {
   return new EngineError('http', status);
 }
 
+// Measured 2026-12-21 on Zen 1.22.1b: a POST from the background carries "Origin: moz-extension://<uuid>", and that uuid is
+// random per installation and permanent, so Bing and DeepL would get a stable identifier. Firefox counts hosts in the
+// add-on's permissions as same-origin, and only in that mode does no-referrer turn the header into "Origin: null".
+const ANONYMOUS: RequestInit = import.meta.env.BROWSER === 'firefox' ? { mode: 'same-origin', referrerPolicy: 'no-referrer' } : {};
+
 export async function doFetch(url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
   try {
-    return await fetch(url, { ...init, signal, credentials: 'omit', cache: 'no-store' });
+    return await fetch(url, { ...ANONYMOUS, ...init, signal, credentials: 'omit', cache: 'no-store' });
   } catch (e) {
     if (signal.aborted) throw new EngineError(signal.reason?.name === 'TimeoutError' ? 'timeout' : 'aborted');
     throw new EngineError('network');

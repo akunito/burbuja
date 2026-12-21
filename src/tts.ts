@@ -21,7 +21,7 @@ export async function fetchTts(text: string, lang: string, signal: AbortSignal):
     try {
       const res = await fetch(
         `https://translate.google.com/translate_tts?ie=UTF-8&client=dict-chrome-ex&tl=${tl}&q=${encodeURIComponent(q)}`,
-        { signal, credentials: 'omit' },
+        { signal, credentials: 'omit', cache: 'no-store' }, // the URL holds the text: never into the disk cache
       );
       if (!res.ok) return null;
       out.push(await res.arrayBuffer());

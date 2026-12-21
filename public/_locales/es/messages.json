@@ -96,6 +96,9 @@
   "errNotConfigured": {
     "message": "sin configurar"
   },
+  "errNeedsPermission": {
+    "message": "tiene clave, pero no tu permiso para enviarla. En los ajustes, pulsa Guardar junto a la clave."
+  },
   "errHttp": {
     "message": "error del servidor"
   },
@@ -161,7 +164,13 @@
     "message": "Clave de la API de DeepL"
   },
   "optDeepLHelp": {
-    "message": "Las claves gratuitas (terminan en :fx) dan 500.000 caracteres al mes. Se guarda solo en este dispositivo."
+    "message": "Las claves gratuitas (terminan en :fx) dan 500.000 caracteres al mes. Se guarda solo en este dispositivo y se envía solo a DeepL."
+  },
+  "optDeepLConsent": {
+    "message": "DeepL no se usa hasta que pulses Guardar y permitas enviar la clave a DeepL."
+  },
+  "optSave": {
+    "message": "Guardar"
   },
   "optShow": {
     "message": "Mostrar"
@@ -215,6 +224,6 @@
     "message": "Guardado"
   },
   "optPrivacy": {
-    "message": "El texto seleccionado solo se envía a los motores activos. Burbuja no recoge nada."
+    "message": "El texto seleccionado se envía solo a los motores activos, y solo cuando pides una traducción. Escuchar usa la voz de Google, o la del navegador si los dos motores de Google están desactivados. Sin telemetría."
   }
 }

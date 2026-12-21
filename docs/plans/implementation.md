@@ -93,7 +93,7 @@ Preact page, dark default. Settings (`src/settings.ts`, versioned schema `v: 1`,
 
 ## 5. Build, test, release
 
-- **No host toolchain**: `scripts/npm` = `docker run --rm -it -v "${PWD}:/app" -w /app --user 0:0 --memory 4g node:22-bookworm npm "$@"` (rootless docker: container root = akunito, files stay owned by akunito). `node_modules/` and `.output/` gitignored. Pin exact versions in `package.json`, commit `package-lock.json`.
+- **No host toolchain**: `scripts/npm` = `docker run --rm -it -v "${PWD}:/app" -w /app --user 0:0 --memory 4g <Node image pinned in scripts/npm, 24.14.0 since 0.2.0> npm "$@"` (rootless docker: container root = akunito, files stay owned by akunito). `node_modules/` and `.output/` gitignored. Pin exact versions in `package.json`, commit `package-lock.json`.
 - **Unit tests (vitest + happy-dom)**: adapters against captured fixtures (success, 429, 403, malformed, empty), chunker (byte budget with CJK), lang maps, chain (google 429 → bing; deepl without key skipped; explicit engine no fallback; timeout), settings migration, selection filter logic.
 - **Live smoke** (`npm run smoke`, opt-in, not CI): hits the real endpoints with one sentence per engine and fails loudly — the canary for Google/Bing breaking.
 - **Extension e2e**: Playwright Chromium in docker (`mcr.microsoft.com/playwright`) loading the `chrome` build: open a fixture page, select text, click icon, assert panel text and engine chip, with network routed to fixtures (deterministic) plus one live run.

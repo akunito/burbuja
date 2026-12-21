@@ -74,6 +74,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const r = p.result;
+  const blocked = r?.attempts.find((x) => x.error === 'needs_permission');
   const detected = r?.ok ? r.detectedFrom : '';
   const effFrom = p.from === 'auto' ? detected : p.from;
   const effTo = r?.ok ? r.to : p.to;
@@ -113,15 +114,17 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
                 {r.dict.map((d) => <div class="dict-row" key={d.pos}><span class="dict-pos">{d.pos}</span><span dir="auto">{d.terms.join(', ')}</span></div>)}
               </div>
             )}
+            {blocked && <div class="note" data-testid="blocked">{ENGINE_LABEL[blocked.engine]}: {errText('needs_permission')} <button class="link" onClick={a.settings}>{t('uiSettings')}</button></div>}
           </>
         )}
         {!p.loading && r && !r.ok && (
           <div data-testid="error">
             <div class="error">{t('uiFailed')}</div>
             <ul class="attempts">
-              {r.attempts.filter((x) => x.error && x.error !== 'not_configured').map((x) => <li key={x.engine}>{ENGINE_LABEL[x.engine]}: {errText(x.error!)}</li>)}
+              {r.attempts.filter((x) => x.error && (x.error !== 'not_configured' || r.attempts.length === 1)).map((x) => <li key={x.engine}>{ENGINE_LABEL[x.engine]}: {errText(x.error!)}</li>)}
             </ul>
             <button class="link" onClick={() => a.useEngine(undefined)}>{t('uiRetry')}</button>
+            {(blocked || (r.attempts.length === 1 && r.attempts[0]!.error === 'not_configured')) && <> <button class="link" onClick={a.settings}>{t('uiSettings')}</button></>}
           </div>
         )}
       </div>

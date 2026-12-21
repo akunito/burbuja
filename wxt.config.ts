@@ -6,6 +6,11 @@ export default defineConfig({
   vite: () => ({
     oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
   }),
+  zip: {
+    // For the AMO reviewer: only what builds the add-on (WXT drops *.test.ts by itself, half a test suite helps nobody).
+    // scripts/release.mjs rebuilds from this archive and fails on any file in it that git does not track.
+    excludeSources: ['docs/**', 'tests/**', 'vitest*.config.ts', 'CLAUDE.md', '**/__pycache__/**'],
+  },
   manifest: ({ browser }) => ({
     name: '__MSG_extName__',
     description: '__MSG_extDescription__',
@@ -32,13 +37,14 @@ export default defineConfig({
             gecko: {
               id: 'burbuja@akunito.com',
               strict_min_version: '140.0',
-              update_url: 'https://akunito.github.io/burbuja/updates.json',
-              // AMO requires this key for new add-ons since 2025-11-03; the selected text leaves the
-              // browser for Google/Bing/DeepL, so "none" would be false. Built-in consent UI needs Firefox 140.
-              data_collection_permissions: { required: ['websiteContent'] },
+              // No update_url: AMO rejects it (linter MANIFEST_UPDATE_URL); without it the browser asks AMO for updates.
+              // No gecko_android either: AMO would then always list the add-on for Android, where it is untested.
+              //
+              // AMO requires this key for new add-ons since 2025-11-03; the built-in consent UI needs Firefox 140.
+              // websiteContent: the selected text goes to Google/Bing/DeepL. authenticationInfo: the user's DeepL key goes
+              // to DeepL; optional, so it is asked for when a key is saved (src/settings.ts), not of everyone at install.
+              data_collection_permissions: { required: ['websiteContent'], optional: ['authenticationInfo'] },
             },
-            // data_collection_permissions exists on Android from 142; without this web-ext lint warns.
-            gecko_android: { strict_min_version: '142.0' },
           },
         }
       : {}),

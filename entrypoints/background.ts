@@ -10,28 +10,35 @@ import { googleGtx, googlePa } from '../src/engines/google';
 import type { Engine, EngineId } from '../src/engines/types';
 import { defaultTarget } from '../src/langs';
 import type { CommandMsg, ToBackground, TranslateReply, TtsReply } from '../src/messages';
-import { DEEPL_KEY, DEFAULTS, type Settings, loadDeepLKey, loadSettings, onSettingsChanged } from '../src/settings';
+import { DEEPL_KEY, DEFAULTS, type Settings, hasKeyConsent, loadDeepLKey, loadSettings, onSettingsChanged } from '../src/settings';
 import { fetchTts, toBase64 } from '../src/tts';
 
 export default defineBackground(() => {
   let settings: Settings = DEFAULTS;
   let deeplKey = '';
+  let keyBlocked = false;
   let enabledOrder: EngineId[] = DEFAULTS.engines.map((e) => e.id);
   const apply = (s: Settings) => {
     settings = s;
     enabledOrder = s.engines.filter((e) => e.enabled).map((e) => e.id);
   };
-  const ready = Promise.all([
-    loadSettings().then(apply),
-    loadDeepLKey().then((k) => { deeplKey = k; }),
-  ]);
+  // No consent → no key → the chain skips DeepL. Chained: a slow read must not bring a withdrawn key back.
+  let keyP: Promise<void> = Promise.resolve();
+  const refreshKey = () => (keyP = keyP.then(async () => {
+    const k = await loadDeepLKey();
+    keyBlocked = !!k && !(await hasKeyConsent());
+    deeplKey = keyBlocked ? '' : k;
+  }));
+  const ready = Promise.all([loadSettings().then(apply), refreshKey()]);
   onSettingsChanged(apply);
-  browser.storage.onChanged.addListener((ch, area) => {
-    if (area === 'local' && ch[DEEPL_KEY]) deeplKey = typeof ch[DEEPL_KEY].newValue === 'string' ? (ch[DEEPL_KEY].newValue as string).trim() : '';
-  });
+  browser.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch[DEEPL_KEY]) void refreshKey(); });
+  if (import.meta.env.BROWSER === 'firefox') {
+    browser.permissions.onAdded.addListener(() => void refreshKey());
+    browser.permissions.onRemoved.addListener(() => void refreshKey());
+  }
 
   const engines = new Map<EngineId, Engine>([
-    ['google', googlePa], ['google-gtx', googleGtx], ['bing', bing], ['deepl', makeDeepL(() => deeplKey)],
+    ['google', googlePa], ['google-gtx', googleGtx], ['bing', bing], ['deepl', makeDeepL(() => deeplKey, () => keyBlocked)],
   ]);
   const translator = new Translator(engines, () => enabledOrder);
   // One in-flight translation per frame: a new request (swap, engine switch, new selection) aborts the previous one.
@@ -47,7 +54,7 @@ export default defineBackground(() => {
         inflight.set(key, ac);
         ready.then(() => {
           const to = msg.to || settings.targetLang || defaultTarget(navigator.languages);
-          return translator.run({ text: msg.text, from: msg.from || 'auto', to, engine: msg.engine, secondLang: settings.secondLang }, ac.signal);
+          return translator.run({ text: msg.text, from: msg.from || 'auto', to, engine: msg.engine, secondLang: settings.secondLang, noCache: !!sender.tab?.incognito }, ac.signal);
         }).then((r) => {
           if (inflight.get(key) === ac) inflight.delete(key);
           sendResponse({ ...r, id: msg.id } satisfies TranslateReply);
@@ -59,7 +66,8 @@ export default defineBackground(() => {
         inflight.delete(key);
         return false;
       case 'tts': {
-        fetchTts(msg.text, msg.lang, AbortSignal.timeout(15_000)).then((chunks) => {
+        // Google's voice only if Google is one of the user's engines; otherwise the content script speaks with the browser's.
+        ready.then(() => (enabledOrder.includes('google') || enabledOrder.includes('google-gtx') ? fetchTts(msg.text, msg.lang, AbortSignal.timeout(15_000)) : null)).then((chunks) => {
           if (!chunks) return sendResponse({ ok: false } satisfies TtsReply);
           sendResponse({ ok: true, chunks: import.meta.env.BROWSER === 'firefox' ? chunks : chunks.map(toBase64) } satisfies TtsReply);
         });

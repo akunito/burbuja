@@ -73,6 +73,29 @@ export function onSettingsChanged(cb: (s: Settings) => void): () => void {
   return () => browser.storage.onChanged.removeListener(l);
 }
 
+// Firefox: sending the key needs the optional "authenticationInfo" data permission (wxt.config.ts), which the user can
+// also withdraw in about:addons. The type is missing in chrome-shaped typings; Chrome has no such permission.
+const KEY_CONSENT = { data_collection: ['authenticationInfo'] } as { permissions?: never };
+
+/**
+ * False unless the browser says the consent was given. getAll(), not contains(): where the built-in consent is switched
+ * off (extensions.dataCollectionPermissions.enabled) contains() ignores data_collection and answers true, and request()
+ * grants without asking. Nobody was asked there, so DeepL stays off. Never throws: Google and Bing must not depend on it.
+ */
+export async function hasKeyConsent(): Promise<boolean> {
+  if (import.meta.env.BROWSER !== 'firefox') return true;
+  try {
+    const p = (await browser.permissions.getAll()) as { data_collection?: string[] };
+    return !!p.data_collection?.includes('authenticationInfo');
+  } catch {
+    return false;
+  }
+}
+
+/** Call it directly in the click handler, before any await: Firefox refuses permissions.request() otherwise. */
+export const requestKeyConsent = (): Promise<boolean> =>
+  import.meta.env.BROWSER === 'firefox' ? browser.permissions.request(KEY_CONSENT).then(hasKeyConsent, () => false) : Promise.resolve(true);
+
 export async function loadDeepLKey(): Promise<string> {
   const got = await browser.storage.local.get(DEEPL_KEY).catch(() => ({} as Record<string, unknown>));
   const k = got[DEEPL_KEY];

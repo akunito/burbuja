@@ -96,6 +96,9 @@
   "errNotConfigured": {
     "message": "nieskonfigurowany"
   },
+  "errNeedsPermission": {
+    "message": "ma klucz, ale nie ma Twojej zgody na jego wysłanie. W ustawieniach naciśnij Zapisz obok klucza."
+  },
   "errHttp": {
     "message": "błąd serwera"
   },
@@ -161,7 +164,13 @@
     "message": "Klucz API DeepL"
   },
   "optDeepLHelp": {
-    "message": "Darmowe klucze (kończą się na :fx) dają 500 000 znaków miesięcznie. Zapisany tylko na tym urządzeniu."
+    "message": "Darmowe klucze (kończą się na :fx) dają 500 000 znaków miesięcznie. Zapisany tylko na tym urządzeniu, wysyłany tylko do DeepL."
+  },
+  "optDeepLConsent": {
+    "message": "DeepL nie działa, dopóki nie naciśniesz Zapisz i nie zezwolisz na wysyłanie klucza do DeepL."
+  },
+  "optSave": {
+    "message": "Zapisz"
   },
   "optShow": {
     "message": "Pokaż"
@@ -215,6 +224,6 @@
     "message": "Zapisano"
   },
   "optPrivacy": {
-    "message": "Zaznaczony tekst trafia tylko do włączonych silników. Burbuja niczego nie zbiera."
+    "message": "Zaznaczony tekst trafia tylko do włączonych silników i tylko wtedy, gdy prosisz o tłumaczenie. Odsłuch używa głosu Google albo głosu przeglądarki, gdy oba silniki Google są wyłączone. Bez telemetrii."
   }
 }

@@ -14,12 +14,13 @@ interface DeepLResponse { translations?: { text?: string; detected_source_langua
 export const deeplHost = (key: string): string =>
   key.endsWith(':fx') ? 'https://api-free.deepl.com' : 'https://api.deepl.com';
 
-export function makeDeepL(getKey: () => string): Engine {
+/** `blocked`: a key is saved but the user has not allowed sending it (hasKeyConsent), so getKey() is ''. */
+export function makeDeepL(getKey: () => string, blocked: () => boolean = () => false): Engine {
   return {
     id: 'deepl',
     timeoutMs: 8000,
     unavailable(req) {
-      if (!getKey()) return 'not_configured';
+      if (!getKey()) return blocked() ? 'needs_permission' : 'not_configured';
       if (!toDeepLTarget(req.to)) return 'unsupported_lang';
       if (req.from !== 'auto' && !toDeepLSource(req.from)) return 'unsupported_lang';
       return null;

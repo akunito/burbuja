@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Submits the version in package.json to addons.mozilla.org as a listed version: gate, then scripts/release.mjs.
+# scripts/release --dry-run does everything but the upload. Credentials only from the environment:
+# WEB_EXT_API_KEY, WEB_EXT_API_SECRET. Procedure: docs/amo-listing.md.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case "$*" in
+  --dry-run) ;;
+  '')
+    # stop before the gate, not after it
+    : "${WEB_EXT_API_KEY:?not set}" "${WEB_EXT_API_SECRET:?not set}"
+    # AMO and its reviewers must find the submitted code in public: the tag on origin has to be this commit
+    TAG="v$(sed -n 's/^  "version": "\(.*\)",$/\1/p' package.json)"
+    # ^{} is the commit behind an annotated tag; it sorts after the tag itself
+    REMOTE="$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n1 | cut -f1)"
+    [ "$REMOTE" = "$(git rev-parse HEAD)" ] || { echo "release: tag $TAG on origin is ${REMOTE:-missing}, HEAD is $(git rev-parse HEAD): push the commit and its tag first" >&2; exit 1; }
+    # the AMO listing links to docs/privacy-policy.md on main
+    MAIN="$(git ls-remote origin refs/heads/main | cut -f1)"
+    [ "$MAIN" = "$(git rev-parse HEAD)" ] || { echo "release: main on origin is ${MAIN:-missing}, not HEAD: merge and push main first, the listing links to its privacy policy" >&2; exit 1; }
+    ;;
+  *) echo "usage: scripts/release [--dry-run]" >&2; exit 2 ;;
+esac
+env -u WEB_EXT_API_KEY -u WEB_EXT_API_SECRET scripts/gate --full
+[ "$*" = --dry-run ] || export AMO_UPLOAD=1
+exec ./scripts/npm run -s release -- "$@"

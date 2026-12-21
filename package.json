@@ -1,6 +1,6 @@
 {
   "name": "burbuja",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "MPL-2.0",
@@ -13,9 +13,11 @@
     "check": "tsc --noEmit",
     "test": "vitest run",
     "smoke": "vitest run --config vitest.smoke.config.ts",
-    "lint:ext": "web-ext lint --source-dir .output/firefox-mv2 --self-hosted",
+    "lint:ext": "web-ext lint --source-dir .output/firefox-mv2",
     "rules": "node scripts/checks.mjs --self-test && node scripts/checks.mjs",
     "gate": "tsc --noEmit && vitest run && npm run build && npm run rules",
+    "release": "node scripts/release.mjs",
+    "handover": "node scripts/ci/updates-json.mjs",
     "postinstall": "wxt prepare"
   },
   "dependencies": {

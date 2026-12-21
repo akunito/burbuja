@@ -9,14 +9,16 @@ import type { EngineId } from '../../src/engines/types';
 import { ENGINE_LABEL, errText, t, uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
 import type { TranslateReply } from '../../src/messages';
-import { DEEPL_KEY, type Settings, loadDeepLKey, loadSettings, normalize, saveSettings } from '../../src/settings';
+import { DEEPL_KEY, type Settings, hasKeyConsent, loadDeepLKey, loadSettings, normalize, requestKeyConsent, saveSettings } from '../../src/settings';
 import './style.css';
 
 type TestState = { busy: true } | { busy: false; ok: boolean; text: string };
 
-function Options({ initial, initialKey }: { initial: Settings; initialKey: string }) {
+function Options({ initial, initialKey, initialConsent }: { initial: Settings; initialKey: string; initialConsent: boolean }) {
   const [s, setS] = useState(initial);
   const [key, setKey] = useState(initialKey);
+  const [savedKey, setSavedKey] = useState(initialKey);
+  const [consent, setConsent] = useState(initialConsent);
   const [showKey, setShowKey] = useState(false);
   const [saved, setSaved] = useState(false);
   const [tests, setTests] = useState<Partial<Record<EngineId, TestState>>>({});
@@ -40,9 +42,16 @@ function Options({ initial, initialKey }: { initial: Settings; initialKey: strin
     setS(next);
     void saveSettings(next).then(flash);
   };
-  const saveKey = (v: string) => {
-    setKey(v);
-    void browser.storage.local.set({ [DEEPL_KEY]: v.trim() }).then(flash);
+  const saveKey = () => {
+    const v = key.trim();
+    void (v ? requestKeyConsent() : Promise.resolve(consent)).then(async (ok) => {
+      setConsent(ok);
+      if (v && !ok) return;
+      await browser.storage.local.set({ [DEEPL_KEY]: v });
+      setKey(v);
+      setSavedKey(v);
+      flash();
+    });
   };
   const move = (i: number, d: -1 | 1) => {
     const e = s.engines.slice();
@@ -104,9 +113,11 @@ function Options({ initial, initialKey }: { initial: Settings; initialKey: strin
           <label for="deepl">{t('optDeepLKey')}</label>
           <div class="key">
             <input id="deepl" type={showKey ? 'text' : 'password'} autocomplete="off" spellcheck={false} value={key}
-              onChange={(e) => saveKey(e.currentTarget.value)} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx" />
+              onInput={(e) => setKey(e.currentTarget.value)} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx" />
             <button onClick={() => setShowKey(!showKey)}>{showKey ? t('optHide') : t('optShow')}</button>
+            <button id="deepl-save" disabled={key.trim() === savedKey && (!savedKey || consent)} onClick={saveKey}>{t('optSave')}</button>
           </div>
+          {key.trim() && !consent && <p class="help" id="deepl-consent">{t('optDeepLConsent')}</p>}
           <p class="help">{t('optDeepLHelp')}</p>
         </div>
       </section>
@@ -160,4 +171,4 @@ function Options({ initial, initialKey }: { initial: Settings; initialKey: strin
 
 document.title = t('optTitle');
 document.documentElement.lang = uiLocale();
-void Promise.all([loadSettings(), loadDeepLKey()]).then(([s, k]) => render(<Options initial={s} initialKey={k} />, document.getElementById('app')!));
+void Promise.all([loadSettings(), loadDeepLKey(), hasKeyConsent()]).then(([s, k, c]) => render(<Options initial={s} initialKey={k} initialConsent={c} />, document.getElementById('app')!));

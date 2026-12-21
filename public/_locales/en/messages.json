@@ -96,6 +96,9 @@
   "errNotConfigured": {
     "message": "not configured"
   },
+  "errNeedsPermission": {
+    "message": "it has a key but not your permission to send it. In the settings, press Save next to the key."
+  },
   "errHttp": {
     "message": "server error"
   },
@@ -161,7 +164,13 @@
     "message": "DeepL API key"
   },
   "optDeepLHelp": {
-    "message": "Free keys (ending in :fx) give 500,000 characters a month. Stored only on this device."
+    "message": "Free keys (ending in :fx) give 500,000 characters a month. Stored only on this device, sent only to DeepL."
+  },
+  "optDeepLConsent": {
+    "message": "DeepL stays off until you press Save and allow the key to be sent to DeepL."
+  },
+  "optSave": {
+    "message": "Save"
   },
   "optShow": {
     "message": "Show"
@@ -215,6 +224,6 @@
     "message": "Saved"
   },
   "optPrivacy": {
-    "message": "Selected text is sent only to the engines enabled above. Burbuja collects nothing."
+    "message": "Selected text goes only to the engines enabled above, and only when you ask for a translation. Listen uses Google's voice, or your browser's if both Google engines are off. No telemetry."
   }
 }

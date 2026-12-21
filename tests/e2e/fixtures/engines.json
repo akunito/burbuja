@@ -34,6 +34,16 @@
   "text": "{\"sentences\":[{\"trans\":\"Dzień dobry, jak się masz dzisiaj?\",\"orig\":\"Dzień dobry, jak się masz dzisiaj?\",\"backend\":3,\"model_specification\":[{},{}],\"translation_engine_debug_info\":[{\"model_tracking\":{\"checkpoint_md5\":\"1eb561d2d816b8957a38cd5018eb164c\",\"launch_doc\":\"tea_AllEn_2022q2.md\"}},{\"model_tracking\":{\"checkpoint_md5\":\"e050167b38f2a566522b4157651fc616\",\"launch_doc\":\"en_es_2023q1.md\"}}]}],\"src\":\"cs\",\"spell\":{}}",
   "type": "application/json; charset=utf-8"
  },
+ "POST api-free.deepl.com/v2/translate #5b00917020b0200e": {
+  "status": 200,
+  "text": "{\"translations\":[{\"detected_source_language\":\"PL\",\"text\":\"Buenos días, ¿cómo está hoy?\"}]}",
+  "type": "application/json"
+ },
+ "POST api-free.deepl.com/v2/translate #d30810ec4e5c9cc1": {
+  "status": 200,
+  "text": "{\"translations\":[{\"detected_source_language\":\"EN\",\"text\":\"Buenos días, ¿cómo está?\"}]}",
+  "type": "application/json"
+ },
  "POST edge.microsoft.com/translate/translatetext?isEnterpriseClient=false&to=es #19d03241daa2100d": {
   "status": 200,
   "text": "[{\"detectedLanguage\":{\"language\":\"pl\",\"score\":1.0},\"translations\":[{\"text\":\"Buenos días, ¿cómo estás hoy?\",\"to\":\"es\",\"sentLen\":{\"srcSentLen\":[34],\"transSentLen\":[29]}}]}]",
