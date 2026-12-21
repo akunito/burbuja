@@ -1,5 +1,5 @@
 name: release
-# Needs a runner; without one (GitHub Actions disabled) the same submission is `scripts/release` on a workstation.
+# Pushing a tag IS the submission to AMO. The same from a workstation: `scripts/release`.
 on:
   push:
     tags: ['v*']
@@ -27,12 +27,9 @@ jobs:
           WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
           WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
         run: npm run release
-      - run: (cd .output/chrome-mv3 && zip -qr "../../web-ext-artifacts/burbuja-chrome-${GITHUB_REF_NAME#v}.zip" .)
       - uses: softprops/action-gh-release@v3
         with:
-          files: |
-            web-ext-artifacts/*.xpi
-            web-ext-artifacts/*.zip
+          files: web-ext-artifacts/*.xpi
           generate_release_notes: true
       - uses: actions/checkout@v7
         with:

@@ -30,10 +30,9 @@ Licence: **MPL-2.0**, the same as the projects the engine code comes from.
 
 ## Download
 
-**[⬇ Latest release](https://github.com/akunito/burbuja/releases/latest)** — two files per release:
+**[⬇ Latest release](https://github.com/akunito/burbuja/releases/latest)**
 
 - **Firefox / Zen**: `burbuja-<version>.xpi`, signed by Mozilla (AMO, unlisted). This is the one to install.
-- **Chrome**: `burbuja-chrome-<version>.zip`, an unpacked Chrome build. It is not published on the Chrome Web Store; load it yourself from `chrome://extensions` → *Developer mode* → *Load unpacked* if you want to try it.
 
 ## Features
 

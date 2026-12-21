@@ -4,7 +4,7 @@ Everything addons.mozilla.org (AMO) needs for the listed version, and how to sub
 
 ## Submitting
 
-Once per version, from a clean checkout of the public commit. That commit must already be `main` on GitHub (the listing links to the privacy policy there) and carry the tag `v<version>`, as in `package.json`; the script checks both.
+Once per version, from a clean checkout of the public commit. That commit must already be `main` on GitHub (the listing links to the privacy policy there) and carry the tag `v<version>`, as in `package.json`; the script checks both. Pushing the tag starts `.github/workflows/release.yml`, which submits by itself with the repository's AMO credentials: push the tag only when everything below is ready, and do not also run `scripts/release`.
 
 ```bash
 scripts/release --dry-run   # gate --full, package, sources, rebuild from the sources and compare, lint; uploads nothing
