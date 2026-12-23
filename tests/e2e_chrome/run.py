@@ -1,0 +1,115 @@
+"""Brave/Chromium e2e of the Chrome MV3 build: the cases of tests/e2e/cases.py plus the Chrome-only ones in cases.py here."""
+import functools, os, sys, threading, time, traceback
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from tests.e2e_chrome.cdp import Brave
+
+OUT = '/app/.output/e2e-chrome'
+EXT = '/app/.output/chrome-mv3-e2e'
+ENGINES = os.environ.get('E2E_ENGINES', 'replay')  # replay | live
+# base64(sha256(SPKI)) of the mock's certificate: the browser trusts this one key only, every other TLS check stays on
+SPKI = os.environ.get('E2E_SPKI', '')
+CSP = "default-src 'none'; script-src 'none'; style-src 'none'; img-src 'none'; media-src 'none'; connect-src 'none'; frame-src 'none'; sandbox allow-same-origin allow-scripts"
+
+
+class Pages(SimpleHTTPRequestHandler):
+    """tests/e2e/pages; the same files under /csp/ with a policy that forbids everything."""
+
+    def translate_path(self, path):
+        return super().translate_path(path.removeprefix('/csp'))
+
+    def end_headers(self):
+        if self.path.startswith('/csp/'):
+            self.send_header('Content-Security-Policy', CSP)
+        self.send_header('Cache-Control', 'no-store')
+        super().end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+def serve_pages():
+    srv = ThreadingHTTPServer(('127.0.0.1', 8765), functools.partial(Pages, directory='/app/tests/e2e/pages'))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
+def wait_content_script(d):
+    """The content script runs at document_idle, which may come after the load event: a pointerup before that is lost."""
+    end = time.monotonic() + 5
+    while d.js('return location.protocol.startsWith("http") && document.documentElement.dataset.burbuja !== "loaded"'):
+        if time.monotonic() > end:
+            raise AssertionError('content script did not load')
+        time.sleep(0.01)
+
+
+def driver(args=(), log='brave.log', updates=False):
+    """updates: let Brave fetch its components, so Shields has its block lists (scripts/sites); here there is no network."""
+    # intl.accept_languages: the add-on's default target follows it, as in the Zen run (UI stays English)
+    prefs = {'intl': {'accept_languages': 'es-ES,es,en', 'selected_languages': 'es-ES,es,en'}}
+    offline = [] if updates else ['--disable-background-networking', '--disable-component-update']
+    return Brave(os.environ['BROWSER_BIN'], ['--lang=en-US', '--disable-sync', f'--ignore-certificate-errors-spki-list={SPKI}', *offline, *args], prefs, f'{OUT}/{log}')
+
+
+def load_extension(d):
+    return d.cdp('Extensions.loadUnpacked', {'path': EXT}, browser=True)['id']
+
+
+def our_errors(d):
+    """Uncaught exceptions and console errors of the add-on's own code in the pages since the last call."""
+    out = []
+    with d.pipe.cond:
+        events, d.pipe.events[:] = list(d.pipe.events), []
+    for e in events:
+        p = e.get('params', {})
+        if e['method'] == 'Runtime.exceptionThrown':
+            x = p['exceptionDetails']
+            text = str(x)
+            if 'chrome-extension://' in text:
+                out.append((x.get('exception', {}).get('description') or x['text']).split('\n')[0])
+        elif e['method'] == 'Runtime.consoleAPICalled' and p['type'] in ('error', 'assert') and 'chrome-extension://' in str(p.get('stackTrace')):
+            out.append('console.error: ' + ' '.join(str(a.get('value', a.get('description'))) for a in p['args'])[:300])
+    return out
+
+
+def main(names):
+    serve_pages()
+    mock = None
+    if ENGINES != 'live':
+        from tests.e2e_chrome.mock import ChromeMock
+        mock = ChromeMock().start()
+    import tests.e2e_chrome.cases as cases
+    t = time.perf_counter()
+    d = driver()
+    failed = 0
+    try:
+        cases.setup(d, load_extension(d), mock)
+        d.scripts_ready = wait_content_script
+        print('addon installed:', cases.EXT_ID, '| browser', d.caps['browserVersion'], '| engines', ENGINES, f'| ready in {time.perf_counter()-t:.2f}s')
+        for name in names or (cases.BLOCKED if os.environ.get('E2E_BLOCK_GOOGLE') == '1' else cases.ALL):
+            t0 = time.perf_counter()
+            try:
+                our_errors(d)
+                cases.get(name)(d)
+                errors = our_errors(d)
+                assert name in cases.ERRORS_EXPECTED or not errors, f'errors from the add-on: {errors}'
+                print(f'PASS {name} ({time.perf_counter()-t0:.2f}s)')
+            except Exception:
+                failed += 1
+                text = traceback.format_exc()
+                try:
+                    d.save_screenshot(f'{OUT}/{name}.png')
+                    d.reset()
+                except Exception as e:
+                    text += f'\n(no screenshot or reset: {e})'
+                print(f'FAIL {name}\n{text}')
+    finally:
+        d.quit()
+    if mock and mock.misses:
+        failed += 1
+        for k in sorted(set(mock.misses)):
+            print(f'MISS {k[:200]}')
+        print('FAIL engine replies not recorded: record them with the Zen run (E2E_ENGINES=record ./scripts/e2e <cases>), both builds send the same requests')
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

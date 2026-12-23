@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Manual tool: the add-on on ~30 real web pages (tests/sites/sites.py) in the host's Zen and Brave, headless, throwaway
+# profiles, one page at a time. scripts/sites [--zen|--brave] [--smoke|name…]
+# Engine replies are canned locally, except on the few pages marked live. Results and screenshots: .output/sites/.
+set -euo pipefail
+unset $(git rev-parse --local-env-vars 2>/dev/null)  # under a git hook GIT_DIR & co. point at the real repo
+cd "$(dirname "$0")/.."
+# Same ELF and LD_LIBRARY_PATH handling as scripts/e2e and scripts/e2e-chrome; the two browsers never share libraries.
+W="$(readlink -f "$HOME/.nix-profile/bin/zen-beta")"
+ZEN_BIN="${ZEN_BIN:-$(readlink -f "$(dirname "$W")/.zen-beta-wrapped")}"
+ZEN_LIBS="$(grep -a -o "^LD_LIBRARY_PATH='[^']*'" "$W" | cut -d"'" -f2 | paste -sd: -)"
+W="$(readlink -f "$(command -v brave)")"
+BRAVE_BIN="${BRAVE_BIN:-$(readlink -f "$(dirname "$W")/../opt/brave.com/brave/brave")}"
+BRAVE_LIBS="$(sed -n "s/^LD_LIBRARY_PATH='\([^']*\)'.*/\1/p" "$W" | paste -sd: -)"
+BROWSERS=(zen brave)
+NAMES=()
+for a in "$@"; do
+  case "$a" in
+    --zen) BROWSERS=(zen) ;; --brave) BROWSERS=(brave) ;;
+    --smoke) NAMES=(wikipedia-en github-image) ;;
+    -*) echo "usage: scripts/sites [--zen|--brave] [--smoke|name…]" >&2; exit 2 ;;
+    *) NAMES+=("$a") ;;
+  esac
+done
+docker build -q -t burbuja-e2e tests/e2e >/dev/null
+mkdir -p .output/sites
+rm -f .output/sites/results* .output/sites/*.png
+# .output/firefox-mv2-e2e and .output/chrome-mv3-e2e (WXT adds the mode to the name)
+for b in "${BROWSERS[@]}"; do WXT_E2E=1 ./scripts/npx wxt build -b "$([ "$b" = zen ] && echo firefox || echo chrome)" --mode e2e >/dev/null; done
+CANNED=()
+for h in translate-pa.googleapis.com translate.googleapis.com translate.google.com edge.microsoft.com api-free.deepl.com api.deepl.com; do CANNED+=(--add-host "$h:127.0.0.2"); done
+# The pages are untrusted and Brave runs without its own sandbox in here: read-only repo, only .output/sites is writable.
+for engines in canned live; do
+  NET=(); [ "$engines" = canned ] && NET=("${CANNED[@]}")
+  for b in "${BROWSERS[@]}"; do
+    BIN="$ZEN_BIN" LIBS="$ZEN_LIBS"; [ "$b" = brave ] && BIN="$BRAVE_BIN" LIBS="$BRAVE_LIBS"
+    docker run --rm "${NET[@]}" -v /nix:/nix:ro -v "${PWD}:/app:ro" -v "${PWD}/.output/sites:/app/.output/sites" -w /app --user 0:0 \
+      --memory 6g --cpus 4 --shm-size 2g -e E2E_ENGINES="$([ "$engines" = live ] && echo live || echo replay)" -e BROWSER_BIN="$BIN" -e MOZ_HEADLESS=1 \
+      -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e LD_LIBRARY_PATH="$LIBS" burbuja-e2e \
+      sh -c 'E2E_SPKI=$(openssl x509 -in /etc/burbuja-e2e/cert.pem -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64) exec python -u -m tests.sites.run "$@"' sh "--$b" ${NAMES[@]+"${NAMES[@]}"}
+  done
+done
+docker run --rm --network none -v "${PWD}:/app:ro" -v "${PWD}/.output/sites:/app/.output/sites" -w /app --user 0:0 -e PYTHONDONTWRITEBYTECODE=1 burbuja-e2e python -m tests.sites.table

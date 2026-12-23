@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Runs the Chrome MV3 build in the host's Brave (or the Chromium in $BRAVE_BIN, an ELF) headless, inside a container:
+# the cases of tests/e2e/cases.py plus tests/e2e_chrome/cases.py. Same variables as scripts/e2e (E2E_ENGINES=replay|live,
+# E2E_BLOCK_GOOGLE=1); new recordings are made with scripts/e2e.
+# Throwaway profile inside the container, no debugging port (CDP over a pipe): the user's Brave is never touched.
+set -euo pipefail
+unset $(git rev-parse --local-env-vars 2>/dev/null)  # under a git hook GIT_DIR & co. point at the real repo
+cd "$(dirname "$0")/.."
+# The ELF, not the Nix bash wrapper: bin/brave -> opt/brave.com/brave/brave, with the wrapper's LD_LIBRARY_PATH entries.
+if [ -z "${BRAVE_BIN:-}" ]; then
+  W="$(readlink -f "$(command -v brave)")"
+  BRAVE_BIN="$(readlink -f "$(dirname "$W")/../opt/brave.com/brave/brave")"
+  LIBS="$(sed -n "s/^LD_LIBRARY_PATH='\([^']*\)'.*/\1/p" "$W" | paste -sd: -)"
+fi
+[ -x "$BRAVE_BIN" ] || { echo "no Brave at $BRAVE_BIN: set BRAVE_BIN to the ELF" >&2; exit 2; }
+ENGINES="${E2E_ENGINES:-replay}"
+case "$ENGINES" in replay|live) ;; *) echo "E2E_ENGINES must be replay or live (record with scripts/e2e)" >&2; exit 2 ;; esac
+docker build -q -t burbuja-e2e tests/e2e >/dev/null
+mkdir -p .output/e2e-chrome
+# WXT adds the mode to the directory name: .output/chrome-mv3-e2e, apart from what the gate builds and nothing zips it.
+# E2E_NO_BUILD=1 tests the build that is already there, e.g. one broken on purpose to see a case fail.
+[ "${E2E_NO_BUILD:-0}" = 1 ] || WXT_E2E=1 ./scripts/npx wxt build -b chrome --mode e2e >/dev/null
+NET=(-e E2E_ENGINES="$ENGINES" --add-host plain.test:127.0.0.1)
+for h in translate-pa.googleapis.com translate.googleapis.com translate.google.com edge.microsoft.com api-free.deepl.com api.deepl.com; do
+  if [ "${E2E_BLOCK_GOOGLE:-0}" = 1 ] && [[ $h == translate-pa.googleapis.com || $h == translate.googleapis.com ]]; then
+    NET+=(--add-host "$h:127.0.0.1")  # nothing listens there: real connection failures
+  elif [ "$ENGINES" = replay ]; then
+    NET+=(--add-host "$h:127.0.0.2")  # engines_mock.py
+  fi
+done
+[ "${E2E_BLOCK_GOOGLE:-0}" = 1 ] && NET+=(-e E2E_BLOCK_GOOGLE=1)
+[ "$ENGINES" = replay ] && NET+=(--network none)
+# --no-sandbox in the browser (no user namespaces in here), so the container is the sandbox: the repo is read-only.
+exec docker run --rm "${NET[@]}" -v /nix:/nix:ro -v "${PWD}:/app:ro" -v "${PWD}/.output/e2e-chrome:/app/.output/e2e-chrome" -w /app --user 0:0 \
+  --memory 4g --cpus 4 --shm-size 1g -e BROWSER_BIN="$BRAVE_BIN" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e LD_LIBRARY_PATH="${LIBS:-}" burbuja-e2e \
+  sh -c 'E2E_SPKI=$(openssl x509 -in /etc/burbuja-e2e/cert.pem -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64) exec python -u -m tests.e2e_chrome.run "$@"' sh "$@"
