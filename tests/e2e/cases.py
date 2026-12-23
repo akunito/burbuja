@@ -16,7 +16,8 @@ ALL = ['loads', 'translate_paragraph', 'change_source', 'switch_engine', 'swap',
        'close_paths', 'input_ignored', 'hostile_page', 'covering_page', 'listen',
        'drag_moves', 'drag_stays_put', 'drag_clamped', 'drag_reset_on_new_selection', 'drag_not_from_controls',
        'press_does_not_block_next_icon', 'cancelled_press_does_not_block_next_icon', 'command_reopens_moved', 'command_during_drag', 'drag_keeps_field_focus', 'drag_when_page_stops_mousedown',
-       'options_render', 'options_engine_test', 'options_deepl_consent', 'deepl_first_without_consent', 'options_target', 'options_excluded', 'options_shortcut_mode', 'options_light_theme']
+       'options_render', 'options_engine_test', 'options_deepl_consent', 'deepl_first_without_consent', 'options_target', 'options_excluded', 'options_shortcut_mode', 'options_light_theme',
+       'live_target', 'live_excluded', 'live_trigger', 'live_engines']
 BLOCKED = ['fallback_when_google_blocked']
 OPTIONS = 'moz-extension://0b0b0b0b-0000-4000-8000-000000000001/options.html'
 
@@ -367,27 +368,33 @@ def cancelled_press_does_not_block_next_icon(d):
 
 
 @contextlib.contextmanager
-def command_page(d, path):
-    """path in a second tab (browser.tabs.query leaves out the harness's first one, a zen-empty-tab), the options page in
-    the first. Yields send(delay_ms): the message the background sends for the keyboard shortcut."""
+def options_and_page(d, path):
+    """The options page in the first tab, path in a second one (browser.tabs.query leaves out the harness's first tab, a
+    zen-empty-tab). Yields their handles, the page selected."""
     ext = d.current_window_handle
     goto_options(d)
     d.switch_to.new_window('tab')
     page = d.current_window_handle
-
-    def send(delay=0):
-        d.switch_to.window(ext)
-        d.execute_script("""
-            const b = window.wrappedJSObject?.browser ?? browser;
-            setTimeout(async () => { for (const t of await b.tabs.query({})) b.tabs.sendMessage(t.id, { type: 'command', name: 'translate-selection' }).catch(() => {}); }, arguments[0]);""", delay)
-        d.switch_to.window(page)
     try:
         d.get(f'{PAGES}/{path}')
-        yield send
+        yield ext, page
     finally:
         d.switch_to.window(page)
         d.close()
         d.switch_to.window(ext)
+
+
+@contextlib.contextmanager
+def command_page(d, path):
+    """Yields send(delay_ms): the message the background sends for the keyboard shortcut."""
+    with options_and_page(d, path) as (ext, page):
+        def send(delay=0):
+            d.switch_to.window(ext)
+            d.execute_script("""
+                const b = window.wrappedJSObject?.browser ?? browser;
+                setTimeout(async () => { for (const t of await b.tabs.query({})) b.tabs.sendMessage(t.id, { type: 'command', name: 'translate-selection' }).catch(() => {}); }, arguments[0]);""", delay)
+            d.switch_to.window(page)
+        yield send
 
 
 def select_by_script(d, el_id):
@@ -704,6 +711,93 @@ def options_light_theme(d):
         goto_options(d)
         wait(d, lambda: d.find_elements(By.CSS_SELECTOR, 'input[name=theme]'))[0].click()
         wait(d, lambda: d.find_elements(By.CSS_SELECTOR, '.toast'), msg='not saved')
+
+
+# Settings changed in the options page reach a tab where Burbuja was already used, without a reload.
+
+def in_options(d, tabs, fn):
+    d.switch_to.window(tabs[0])
+    fn()
+    wait(d, lambda: d.find_elements(By.CSS_SELECTOR, '.toast'), msg='not saved')
+    d.switch_to.window(tabs[1])
+
+
+def set_excluded(d, v):
+    ta = opt(d, '#excl')
+    ta.clear()
+    if v:
+        ta.send_keys(v)
+    opt(d, 'h1').click()  # change fires on blur
+
+
+def close_bubble(d):
+    ActionChains(d).send_keys(Keys.ESCAPE).perform()
+    wait(d, lambda: q(d, '[data-testid=panel]') is None, msg='Esc did not close')
+
+
+def target_of(d):
+    return Select(q(d, '[data-testid=to]')).first_selected_option.get_attribute('value')
+
+
+def no_icon(d, why):
+    select_paragraph(d, 'pl')
+    time.sleep(0.6)
+    assert q(d, '[data-testid=icon]') is None, why
+
+
+def live_target(d):
+    with options_and_page(d, 'basic.html') as tabs:
+        try:
+            before = open_panel(d, 'pl').text
+            in_options(d, tabs, lambda: Select(opt(d, '#target')).select_by_value('fr'))
+            time.sleep(0.5)
+            assert target_of(d) == 'es' and q(d, '[data-testid=out]').text == before, 'the open bubble re-translated by itself'
+            close_bubble(d)
+            open_panel(d, 'pl')
+            assert target_of(d) == 'fr', f'opened with the old target {target_of(d)!r}'
+        finally:
+            in_options(d, tabs, lambda: Select(opt(d, '#target')).select_by_value(''))
+
+
+def live_excluded(d):
+    with options_and_page(d, 'basic.html') as tabs:
+        try:
+            open_panel(d, 'pl')
+            close_bubble(d)
+            in_options(d, tabs, lambda: set_excluded(d, '127.0.0.1'))
+            no_icon(d, 'icon on a site excluded after its tab was opened')
+        finally:
+            in_options(d, tabs, lambda: set_excluded(d, ''))
+        open_panel(d, 'pl')  # and back
+
+
+def live_trigger(d):
+    def trigger(i):
+        in_options(d, tabs, lambda: d.find_elements(By.CSS_SELECTOR, 'input[name=trigger]')[i].click())
+    with options_and_page(d, 'basic.html') as tabs:
+        try:
+            open_panel(d, 'pl')
+            close_bubble(d)
+            trigger(1)
+            no_icon(d, 'icon after switching to shortcut only')
+        finally:
+            trigger(0)
+        open_panel(d, 'pl')  # and back
+
+
+def live_engines(d):
+    """An open bubble must not offer an engine switched off meanwhile: its menu asks for that engine by name, which skips
+    the list of enabled ones."""
+    with options_and_page(d, 'basic.html') as tabs:
+        try:
+            before = open_panel(d, 'pl').text
+            in_options(d, tabs, lambda: opt(d, '#en-bing').click())
+            q(d, '[data-testid=engine]').click()
+            wait(d, lambda: q(d, '.menu [data-engine=google]'), msg='no menu')
+            assert q(d, '.menu [data-engine=bing]') is None, 'the open bubble still offers Bing'
+            assert q(d, '[data-testid=out]').text == before
+        finally:
+            in_options(d, tabs, lambda: opt(d, '#en-bing').click())
 
 
 def fallback_when_google_blocked(d):

@@ -73,6 +73,22 @@ export function onSettingsChanged(cb: (s: Settings) => void): () => void {
   return () => browser.storage.onChanged.removeListener(l);
 }
 
+/**
+ * Settings read from storage on the first load(), then kept current by storage events. `now` is the newest value known,
+ * undefined until there is one. A change that arrives during the first read wins over it: that read may be older.
+ */
+export function liveSettings(onChange?: (s: Settings) => void): { readonly now: Settings | undefined; load(): Promise<Settings> } {
+  let now: Settings | undefined;
+  let first: Promise<Settings> | undefined;
+  onSettingsChanged((s) => { now = s; onChange?.(s); });
+  return {
+    get now() { return now; },
+    load: () => (now ? Promise.resolve(now) : (first ??= loadSettings().then((s) => (now ??= s)))),
+  };
+}
+
+export const enabledEngines = (s: Settings): EngineId[] => s.engines.filter((e) => e.enabled).map((e) => e.id);
+
 // Firefox: sending the key needs the optional "authenticationInfo" data permission (wxt.config.ts), which the user can
 // also withdraw in about:addons. The type is missing in chrome-shaped typings; Chrome has no such permission.
 const KEY_CONSENT = { data_collection: ['authenticationInfo'] } as { permissions?: never };

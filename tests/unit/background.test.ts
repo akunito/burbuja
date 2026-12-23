@@ -64,6 +64,15 @@ describe('background', () => {
     await start({}, 'k:fx');
     expect((await translate({ engine: 'deepl' })).ok).toBe(true);
   });
+  it('settings saved while the first read is pending win over it', async () => {
+    let reply = (_: object) => {};
+    const get = vi.spyOn(fakeBrowser.storage.sync, 'get').mockImplementation(() => new Promise((r) => { reply = r; }));
+    await start();
+    await fakeBrowser.storage.sync.set({ settings: { engines: [{ id: 'google', enabled: false }, { id: 'google-gtx', enabled: false }] } });
+    reply({ settings: {} });
+    get.mockRestore();
+    expect((await translate()).attempts.map((a) => a.engine)).toEqual(['bing', 'deepl']); // no Google; the mocked reply is not in Bing's format
+  });
   it('a failing consent API costs DeepL only, not the other engines', async () => {
     granted = 'throws';
     await start({}, 'k:fx');

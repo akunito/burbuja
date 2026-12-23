@@ -10,17 +10,17 @@ import { googleGtx, googlePa } from '../src/engines/google';
 import type { Engine, EngineId } from '../src/engines/types';
 import { defaultTarget } from '../src/langs';
 import type { CommandMsg, ToBackground, TranslateReply, TtsReply } from '../src/messages';
-import { DEEPL_KEY, DEFAULTS, type Settings, hasKeyConsent, loadDeepLKey, loadSettings, onSettingsChanged } from '../src/settings';
+import { DEEPL_KEY, DEFAULTS, type Settings, enabledEngines, hasKeyConsent, liveSettings, loadDeepLKey } from '../src/settings';
 import { fetchTts, toBase64 } from '../src/tts';
 
 export default defineBackground(() => {
   let settings: Settings = DEFAULTS;
   let deeplKey = '';
   let keyBlocked = false;
-  let enabledOrder: EngineId[] = DEFAULTS.engines.map((e) => e.id);
+  let enabledOrder: EngineId[] = enabledEngines(DEFAULTS);
   const apply = (s: Settings) => {
     settings = s;
-    enabledOrder = s.engines.filter((e) => e.enabled).map((e) => e.id);
+    enabledOrder = enabledEngines(s);
   };
   // No consent → no key → the chain skips DeepL. Chained: a slow read must not bring a withdrawn key back.
   let keyP: Promise<void> = Promise.resolve();
@@ -29,8 +29,7 @@ export default defineBackground(() => {
     keyBlocked = !!k && !(await hasKeyConsent());
     deeplKey = keyBlocked ? '' : k;
   }));
-  const ready = Promise.all([loadSettings().then(apply), refreshKey()]);
-  onSettingsChanged(apply);
+  const ready = Promise.all([liveSettings(apply).load().then(apply), refreshKey()]);
   browser.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch[DEEPL_KEY]) void refreshKey(); });
   if (import.meta.env.BROWSER === 'firefox') {
     browser.permissions.onAdded.addListener(() => void refreshKey());

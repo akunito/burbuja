@@ -12,7 +12,7 @@ import { uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
 import type { CommandMsg, ToBackground, TranslateReply, TtsReply } from '../../src/messages';
 import { hostExcluded, pickSelection, type Picked } from '../../src/selection';
-import { type Settings, loadSettings, onSettingsChanged } from '../../src/settings';
+import { type Settings, enabledEngines, liveSettings } from '../../src/settings';
 import { type Actions, App, type ViewState } from './App';
 import css from './bubble.css?inline';
 
@@ -32,10 +32,12 @@ export default defineContentScript({
   cssInjectionMode: 'manual',
   main(ctx) {
     if (import.meta.env.WXT_E2E === '1') document.documentElement.dataset.burbuja = 'loaded';
-    let settings: Settings | undefined;
-    let settingsP: Promise<Settings> | undefined;
-    const getSettings = () => (settingsP ??= loadSettings().then((s) => (settings = s)));
-    onSettingsChanged((s) => { settings = s; if (ui) paint(); });
+    // An open bubble follows theme, dictionary and engine menu; its text and languages stay as they are, nothing is sent again.
+    // The menu must follow: it asks for an engine by name, which the background answers also with one that is switched off.
+    const settings = liveSettings((s) => {
+      if (view.panel) view.panel.enginesEnabled = enabledEngines(s);
+      if (ui) paint();
+    });
 
     let ui: ShadowRootContentScriptUi<HTMLElement> | undefined;
     let uiP: Promise<void> | undefined;
@@ -82,7 +84,8 @@ export default defineContentScript({
 
     const paint = () => {
       if (!ui?.mounted) return;
-      if (settings) { view.theme = resolveTheme(settings); view.showDict = settings.showDict; }
+      const s = settings.now;
+      if (s) { view.theme = resolveTheme(s); view.showDict = s.showDict; }
       view.langs = langs();
       render(<App s={view} a={actions} />, ui.mounted);
     };
@@ -114,15 +117,15 @@ export default defineContentScript({
     };
 
     const open = async (picked: Picked) => {
-      const s = await getSettings();
       await ensureUi();
+      const s = await settings.load();
       stopAudio();
       hideIcon();
       view.speaking = false;
       view.anchor = picked.rect;
       view.panel = {
         text: picked.text, from: 'auto', to: s.targetLang || defaultTarget(navigator.languages),
-        loading: true, enginesEnabled: s.engines.filter((e) => e.enabled).map((e) => e.id),
+        loading: true, enginesEnabled: enabledEngines(s),
       };
       translate();
     };
@@ -204,7 +207,7 @@ export default defineContentScript({
     const inOurUi = (e: Event) => !!ui && e.composedPath().includes(ui.shadowHost);
 
     const check = async (px?: number, py?: number) => {
-      const s = await getSettings();
+      const s = await settings.load();
       if (s.trigger !== 'icon' || hostExcluded(location.hostname, s.excludedHosts)) return;
       const picked = pickSelection(document, { ignoreEditable: s.ignoreEditable, maxChars: s.maxChars, host: ui?.shadowHost });
       if (!picked) return;
@@ -257,7 +260,7 @@ export default defineContentScript({
     browser.runtime.onMessage.addListener((raw: unknown) => {
       const m = raw as CommandMsg;
       if (m?.type !== 'command' || m.name !== 'translate-selection') return;
-      void getSettings().then((s) => {
+      void settings.load().then((s) => {
         if (hostExcluded(location.hostname, s.excludedHosts)) return;
         const picked = pickSelection(document, { ignoreEditable: false, maxChars: s.maxChars, host: ui?.shadowHost });
         if (picked) void open(picked);
