@@ -96,3 +96,34 @@ describe('consent (Chrome build)', () => {
     expect(await ask(TRANSLATE)).toMatchObject(REFUSED);
   });
 });
+
+describe('incognito (Chrome build)', () => {
+  it('neither fills nor reads the cache of the worker', async () => {
+    await fakeBrowser.storage.local.set({ consent: 1 });
+    start();
+    const incognito = { ...PAGE, tab: { id: 1, incognito: true } };
+    await ask(TRANSLATE, incognito);
+    await ask(TRANSLATE, incognito);
+    expect(calls.length).toBe(2);
+    await ask(TRANSLATE);
+    expect(calls.length).toBe(3); // nothing left over from the incognito window
+    await ask(TRANSLATE);
+    expect(calls.length).toBe(3); // the cache works otherwise
+    await ask(TRANSLATE, incognito);
+    expect(calls.length).toBe(4);
+  });
+});
+
+describe('the question asked again in the options page (Chrome build)', () => {
+  it('opens it while there is no consent, and only then', async () => {
+    const create = vi.fn(async () => ({}));
+    Object.assign(fakeBrowser.tabs, { create });
+    start();
+    expect(await ask({ type: 'askConsent' })).toBe(false);
+    expect(create.mock.calls).toEqual([[{ url: `${SELF}/options.html#consent`, openerTabId: 1 }]]);
+    expect(await ask(TRANSLATE)).toMatchObject(REFUSED);
+    await ask({ type: 'consent' });
+    expect(await ask({ type: 'askConsent' })).toBe(true);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+});

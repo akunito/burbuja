@@ -9,30 +9,81 @@ import type { EngineId } from '../../src/engines/types';
 import { ENGINE_LABEL, errText, t, uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
 import type { TranslateReply } from '../../src/messages';
-import { DEEPL_KEY, type Settings, editSettings, hasKeyConsent, loadDeepLKey, mergeHosts, normalize, requestKeyConsent } from '../../src/settings';
+import { DEEPL_KEY, type Settings, TooLong, editSettings, hasKeyConsent, loadDeepLKey, mergeHosts, normalize, requestKeyConsent } from '../../src/settings';
+import { watchSeen } from '../../src/seen';
 import './style.css';
 
 let show: (s: Settings) => void = () => {};
-const editor = editSettings((s) => show(s));
+let refused = () => {};
+const editor = editSettings((s) => show(s), () => refused());
 
+type Problem = 'optNotSaved' | 'optNotSavedYet' | 'optTooLong';
+const problemOf = (e: unknown): Problem => (e instanceof TooLong ? 'optTooLong' : 'optNotSaved');
 type TestState = { busy: true } | { busy: false; ok: boolean; text: string };
 
 /**
- * A text field that saves when it is left. While it is edited it shows the typed text, not the stored value: any render
+ * A text field that saves when it is left, or `delay` ms after a change event: a number field has one per step of a held arrow
+ * key. While it is edited, and when what was typed cannot be stored, it shows the typed text, not the stored value: any render
  * (a change from another tab, the "Saved" note going away) would put that back in the middle of typing.
  */
-function useDraft(stored: string, save: (typed: string, base: string) => void) {
-  const [draft, setDraft] = useState<{ text: string; base: string }>();
+function useDraft(stored: string, save: (typed: string, base: string) => Promise<void>, delay = 0) {
+  const [draft, setDraft] = useState<{ text: string; base: string; problem?: Problem }>();
+  const later = useRef<{ timer: number; run: () => void }>();
+  const flush = () => {
+    const l = later.current;
+    if (!l) return;
+    clearTimeout(l.timer);
+    later.current = undefined;
+    l.run();
+  };
+  useEffect(() => { addEventListener('pagehide', flush); return () => removeEventListener('pagehide', flush); }, []);
+  const base = draft ? draft.base : stored;
   return {
-    value: draft ? draft.text : stored,
-    onInput: (e: { currentTarget: { value: string } }) => setDraft({ text: e.currentTarget.value, base: draft ? draft.base : stored }),
-    // comes before blur, and only if the text is another one
-    onChange: (e: { currentTarget: { value: string } }) => { setDraft(undefined); save(e.currentTarget.value, draft ? draft.base : stored); },
-    onBlur: () => setDraft(undefined),
+    problem: draft?.problem,
+    field: {
+      value: draft ? draft.text : stored,
+      onInput: (e: { currentTarget: { value: string } }) => setDraft({ text: e.currentTarget.value, base, problem: draft?.problem }),
+      // comes before blur, and only if the text is another one
+      onChange: (e: { currentTarget: { value: string } }) => {
+        const text = e.currentTarget.value;
+        const run = () => {
+          setDraft(undefined);
+          save(text, base).catch((e) => setDraft((newer) => newer ?? { text, base, problem: problemOf(e) }));
+        };
+        if (!delay) return run();
+        clearTimeout(later.current?.timer);
+        later.current = { timer: window.setTimeout(flush, delay), run };
+      },
+      onBlur: () => { flush(); setDraft((d) => (d?.problem ? d : undefined)); },
+    },
   };
 }
 
 const lines = (text: string): string[] => text.split('\n').map((x) => x.trim()).filter(Boolean);
+
+/**
+ * Chrome build: the data notice of the bubble, for pages where it cannot be seen well (seen() in the bubble). No page can cover
+ * or frame this one, so only a click that comes too early to be meant for it is ignored.
+ */
+function Consent() {
+  const el = useRef<HTMLElement>(null);
+  const watch = useRef<ReturnType<typeof watchSeen>>();
+  const [failed, setFailed] = useState(false);
+  useLayoutEffect(() => {
+    const w = watch.current = watchSeen(el.current!);
+    return w.stop;
+  }, []);
+  // closing goes back to the page, whose bubble then translates
+  const agree = () => { if (watch.current!.seen() !== undefined) browser.runtime.sendMessage({ type: 'consent' }).then(() => window.close(), () => setFailed(true)); };
+  return (
+    <section id="consent" ref={el}>
+      <p>{t('uiConsent')}</p>
+      <p><a href="https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md" target="_blank" rel="noopener noreferrer">{t('uiPrivacyPolicy')}</a></p>
+      <p class="key"><button class="agree" onClick={agree}>{t('uiAgree')}</button><button onClick={() => window.close()}>{t('uiNotNow')}</button></p>
+      {failed && <p class="bad" role="alert">{t('optNotSaved')}</p>}
+    </section>
+  );
+}
 
 function Options({ initial, initialKey, initialConsent }: { initial: Settings; initialKey: string; initialConsent: boolean }) {
   const [s, setS] = useState(initial);
@@ -41,6 +92,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
   const [consent, setConsent] = useState(initialConsent);
   const [showKey, setShowKey] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [problem, setProblem] = useState<Problem>();
   const [tests, setTests] = useState<Partial<Record<EngineId, TestState>>>({});
   const savedTimer = useRef(0);
   const loc = uiLocale();
@@ -53,23 +105,31 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
   }, [s.theme]);
 
   const flash = () => {
+    setProblem(undefined);
     setSaved(true);
     clearTimeout(savedTimer.current);
     savedTimer.current = window.setTimeout(() => setSaved(false), 1200);
   };
   /** change: from the settings it is given, never from `s`, which is as old as the last render. */
-  const update = (change: (newest: Settings) => Partial<Settings>) => { editor.save(change).then(flash, () => {}); };
+  const save = (change: (newest: Settings) => Partial<Settings>) => editor.save(change).then(flash, (e) => {
+    setProblem(problemOf(e));
+    throw e;
+  });
+  const update = (change: (newest: Settings) => Partial<Settings>) => { save(change).catch(() => {}); };
   const savedKeyRef = useRef(savedKey);
   savedKeyRef.current = savedKey;
   useLayoutEffect(() => {  // not passive: that one runs after the paint, and a change could come before it
     show = setS;
+    refused = () => setProblem('optNotSavedYet');
     editor.load().then(setS, () => {});  // the newest known: a change may have come between the first load and this
-    const onKey = (ch: Record<string, { newValue?: unknown }>, area: string) => {
-      if (area !== 'local' || !ch[DEEPL_KEY]) return;
-      const v = typeof ch[DEEPL_KEY].newValue === 'string' ? ch[DEEPL_KEY].newValue : '';
+    const takeKey = (v: string) => {
       setKey((k) => (k === savedKeyRef.current ? v : k));  // typed and not saved yet: stays
       setSavedKey(v);
       void hasKeyConsent().then(setConsent);
+    };
+    loadDeepLKey().then(takeKey, () => {});  // the same for the key, and its first read may have failed
+    const onKey = (ch: Record<string, { newValue?: unknown }>, area: string) => {
+      if (area === 'local' && ch[DEEPL_KEY]) takeKey(typeof ch[DEEPL_KEY].newValue === 'string' ? ch[DEEPL_KEY].newValue : '');
     };
     browser.storage.onChanged.addListener(onKey);
     return () => browser.storage.onChanged.removeListener(onKey);
@@ -83,7 +143,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
       setKey(v);
       setSavedKey(v);
       flash();
-    });
+    }).catch(() => setProblem('optNotSaved'));
   };
   const move = (id: EngineId, d: -1 | 1) => update((x) => {
     const engines = x.engines.slice();
@@ -92,8 +152,11 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
     if (j >= 0 && j < engines.length) [engines[i], engines[j]] = [engines[j]!, engines[i]!];
     return { engines };
   });
-  const max = useDraft(String(s.maxChars), (text) => update(() => ({ maxChars: Number(text) })));
-  const excluded = useDraft(s.excludedHosts.join('\n'), (text, base) => update((x) => ({ excludedHosts: mergeHosts(lines(base), lines(text), x.excludedHosts) })));
+  const max = useDraft(String(s.maxChars), (text) => save(() => ({ maxChars: Number(text) })), 400);
+  const excluded = useDraft(s.excludedHosts.join('\n'), (text, base) => save((x) => ({ excludedHosts: mergeHosts(lines(base), lines(text), x.excludedHosts) })));
+  // after the two fields, whose own pagehide listeners save what is typed there
+  useEffect(() => { addEventListener('pagehide', editor.flush); return () => removeEventListener('pagehide', editor.flush); }, []);
+  const alert = problem ?? excluded.problem ?? max.problem;
   const test = async (id: EngineId) => {
     setTests((x) => ({ ...x, [id]: { busy: true } }));
     const to = s.targetLang || browserLang;
@@ -105,6 +168,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
   return (
     <main>
       <header><img src="/icon/128.png" alt="" /><h1>{t('optTitle')}</h1></header>
+      {import.meta.env.BROWSER !== 'firefox' && location.hash === '#consent' && <Consent />}
 
       <section>
         <h2>{t('optLanguages')}</h2>
@@ -180,7 +244,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
         </div>
         <div class="row">
           <label for="max">{t('optMaxChars')}</label>
-          <input id="max" type="number" min={1} max={50000} step={100} {...max} />
+          <input id="max" type="number" min={1} max={50000} step={100} {...max.field} />
         </div>
         <div class="row">
           <label for="ign">{t('optIgnoreEditable')}</label>
@@ -192,12 +256,15 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
         </div>
         <div class="row col">
           <label for="excl">{t('optExcluded')}</label>
-          <textarea id="excl" spellcheck={false} placeholder="example.com" {...excluded} />
+          <textarea id="excl" spellcheck={false} placeholder="example.com" aria-invalid={!!excluded.problem} {...excluded.field} />
         </div>
       </section>
 
       <p class="privacy">{t('optPrivacy')}</p>
-      {saved && <div class="toast" role="status">{t('optSaved')}</div>}
+      <div class="notes">
+        {saved && <div class="toast" role="status">{t('optSaved')}</div>}
+        {alert && <div class="alert" role="alert">{t(alert)}</div>}
+      </div>
     </main>
   );
 }
@@ -205,4 +272,4 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
 document.title = t('optTitle');
 document.documentElement.lang = uiLocale();
 // unreadable settings: the defaults on screen, but editor.save() writes nothing over what it has not read
-void Promise.all([editor.load().catch(() => normalize(undefined)), loadDeepLKey(), hasKeyConsent()]).then(([s, k, c]) => render(<Options initial={s} initialKey={k} initialConsent={c} />, document.getElementById('app')!));
+void Promise.all([editor.load().catch(() => normalize(undefined)), loadDeepLKey().catch(() => ''), hasKeyConsent()]).then(([s, k, c]) => render(<Options initial={s} initialKey={k} initialConsent={c} />, document.getElementById('app')!));

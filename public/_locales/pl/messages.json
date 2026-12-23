@@ -78,9 +78,6 @@
   "uiPrivacyPolicy": {
     "message": "Polityka prywatności"
   },
-  "uiTryAll": {
-    "message": "Spróbuj innych silników"
-  },
   "uiDictionary": {
     "message": "Słownik"
   },
@@ -237,6 +234,15 @@
   },
   "optSaved": {
     "message": "Zapisano"
+  },
+  "optNotSaved": {
+    "message": "Nie zapisano. Spróbuj ponownie."
+  },
+  "optNotSavedYet": {
+    "message": "Jeszcze nie zapisano. Burbuja ponawia próbę co kilka sekund; nie zamykaj tej strony."
+  },
+  "optTooLong": {
+    "message": "Nie zapisano: lista wyłączonych stron jest za długa. W przeglądarce mieści się ich około 350; usuń kilka."
   },
   "optPrivacy": {
     "message": "Zaznaczony tekst trafia tylko do włączonych silników i tylko wtedy, gdy prosisz o tłumaczenie. Odsłuch używa głosu Google albo głosu przeglądarki, gdy oba silniki Google są wyłączone. Bez telemetrii."

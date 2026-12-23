@@ -129,21 +129,65 @@ export function liveSettings(onChange?: (s: Settings) => void): LiveSettings {
 export interface SettingsEditor {
   /** Rejects when storage cannot be read. */
   load(): Promise<Settings>;
-  /** Rejects when the change could not be stored; what is stored is shown again then. */
+  /** Resolves once the change is stored, which can take a minute (editSettings). Rejects when it never will be: TooLong, or
+   *  the settings cannot be read. Then what is stored stays on screen. */
   save(change: (newest: Settings) => Partial<Settings>): Promise<void>;
+  /** The page goes away: writes at once what waits for the write under way. */
+  flush(): void;
 }
+
+/** storage.sync takes 8192 bytes per item, name included, and all settings are one item. That is a list of about 350 sites. */
+const MAX_ITEM_BYTES = 8192;
+export class TooLong extends Error {}
+const RETRY_MS = 5000;
 
 /**
  * For the options page: follows changes made elsewhere (another tab, sync) and applies each own change to the newest value,
  * never to what was on screen. The write starts in the task of the click, without a read before it: a page left right after
  * the click would lose the change (measured in Brave with a lock and a read first: 16-50 ms). Two tabs changed within the
  * few ms that an event takes can still overwrite each other. `show` gets every value to put on screen after load().
+ *
+ * One write at a time. Firefox can store overlapping writes in another order: of three set() without a wait the last one was
+ * lost in 2 to 5 of 600 (storage.sync in Zen 1.22; storage.local 0). Changes during a write go together in the next one.
+ *
+ * Chrome refuses writes after 120 in a minute. From the first refusal on (`refused` is called) the changes stay on screen and
+ * are collected, and one write for all of them is tried every 5 s, on what is stored by then.
  */
-export function editSettings(show: (s: Settings) => void): SettingsEditor {
+export function editSettings(show: (s: Settings) => void, refused: () => void = () => {}): SettingsEditor {
+  type Change = (newest: Settings) => Partial<Settings>;
   let now: Settings | undefined;
   let saving = 0;
+  let last = 0;
+  let waiting: { n: number; change: Change }[] = [];
+  let retrying: Promise<void> | undefined;
   const take = (s: Settings) => { if (!saving) show((now = s)); };  // while saving, events tell of the steps before the last one
   const live = liveSettings(take);
+  const apply = (s: Settings, change: Change) => normalize({ ...s, ...change(s) });
+  /** Every direct write holds all changes before it: a refused one that is older must not be applied over it. */
+  let writing: Promise<void> | undefined;
+  let next: Promise<void> | undefined;
+  const put = (): Promise<void> => {
+    if (writing) return (next ??= writing.catch(() => {}).then(() => { next = undefined; return put(); }));
+    return (writing = saveSettings(now!).finally(() => { writing = undefined; }));
+  };
+  const write = (n: number, change: Change) => put().then(
+    () => { waiting = waiting.filter((w) => w.n > n); },
+    () => { waiting.push({ n, change }); retrying ??= retry(); },
+  );
+  const retry = async () => {
+    refused();
+    while (waiting.length) {
+      await new Promise((r) => setTimeout(r, RETRY_MS));
+      const changes = waiting;
+      waiting = [];
+      try {
+        await saveSettings(changes.reduce((s, w) => apply(s, w.change), await readSettings()));
+      } catch {
+        waiting = changes.concat(waiting);
+      }
+    }
+    retrying = undefined;
+  };
   return {
     load: async () => {
       const s = await live.load();
@@ -151,11 +195,15 @@ export function editSettings(show: (s: Settings) => void): SettingsEditor {
     },
     async save(change) {
       if (!now) take(await live.load());  // never defaults over settings nobody could read
+      const next = apply(now!, change);
+      if (new TextEncoder().encode(SYNC_KEY + JSON.stringify(next)).length > MAX_ITEM_BYTES) throw new TooLong();
       saving++;
-      now = normalize({ ...now!, ...change(now!) });
-      show(now);
+      show((now = next));
+      const n = ++last;
       try {
-        await saveSettings(now);
+        if (retrying) waiting.push({ n, change });
+        else await write(n, change);
+        await retrying;
       } finally {
         if (!--saving) {
           live.forget();
@@ -163,6 +211,7 @@ export function editSettings(show: (s: Settings) => void): SettingsEditor {
         }
       }
     },
+    flush() { if (next) void saveSettings(now!).catch(() => {}); },
   };
 }
 
@@ -191,8 +240,8 @@ export async function hasKeyConsent(): Promise<boolean> {
 export const requestKeyConsent = (): Promise<boolean> =>
   import.meta.env.BROWSER === 'firefox' ? browser.permissions.request(KEY_CONSENT).then(hasKeyConsent, () => false) : Promise.resolve(true);
 
+/** Rejects when storage cannot be read: '' would mean that there is no key. */
 export async function loadDeepLKey(): Promise<string> {
-  const got = await browser.storage.local.get(DEEPL_KEY).catch(() => ({} as Record<string, unknown>));
-  const k = got[DEEPL_KEY];
+  const k = (await browser.storage.local.get(DEEPL_KEY))[DEEPL_KEY];
   return typeof k === 'string' ? k.trim() : '';
 }

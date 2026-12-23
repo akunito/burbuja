@@ -230,7 +230,7 @@ No account is needed.
 4. The gear opens the options: enable, order and test the engines. If one engine does not answer from your network, the next one does; the button in the bubble names it.
 5. DeepL is optional and needs an API key. Test key: <add it only in the dashboard and revoke it after the review>
 
-Network requests are in the service worker only, after "Agree and translate" in step 2 and later when a translation or listen is asked for. Test in the options sends a fixed sentence, not the user's text, and works before that too. The code is minified, not obfuscated. Source of this version: https://github.com/akunito/burbuja/tree/v<version>
+Network requests are in the service worker only, after "Agree and translate" in step 2 and later when a translation or listen is asked for. Test in the options sends a fixed sentence, not the user's text, and works before that too. The AIza… key in src/engines/google.ts is Google's public web-client key, not a secret of ours. The code is minified, not obfuscated. Source of this version: https://github.com/akunito/burbuja/tree/v<version>
 ```
 
 ## Consent
@@ -241,6 +241,7 @@ The description above opens with what is sent. The icon in the page says only "T
 
 - **Text**, `uiConsent` in `public/_locales`: "To translate, Burbuja sends the text you select to the engines enabled in the settings: Google, Microsoft Bing and, with your own key, DeepL. Listen also uses Google's voice. The developer receives nothing." Below it a link to the privacy policy, *Agree and translate* and *Not now*. English, Spanish and Polish.
 - **Before the agreement** the service worker refuses every translation and every listen that comes from a page, also by the shortcut, a language change or another tab. *Not now*, Esc and a click outside close the bubble and store nothing. *Test* in the options works, because it sends a fixed sentence.
+- **Only a button in view counts.** A page could hide the bubble under something else and get a click on its button. So the click counts when Chrome itself reports that the whole notice has been uncovered and undistorted for half a second (`src/seen.ts`). Where it is not, which also happens on honest pages with a filter or opacity of their own, the button opens the same notice in the options page, which no page can cover; the pending translation runs after the answer there.
 - **After it** the pending translation runs. The agreement is stored in storage.local, once per device, and holds for all tabs. A change in what is sent or to whom needs a new text and a higher `CONSENT_VERSION` in `src/settings.ts`: then everyone is asked again.
 - **Firefox** asks at install and its build has none of this.
 

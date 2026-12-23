@@ -11,10 +11,18 @@ case "${1:-}" in --full) FULL=1 ;; '') ;; *) echo "usage: scripts/gate [--full]"
 # reinstall when package-lock.json changed (pull, branch switch) since the last npm ci
 [ node_modules/.package-lock.json -nt package-lock.json ] || ./scripts/npm ci --no-audit --no-fund
 if [ "$FULL" = 1 ]; then
-  E2E_ENGINES=replay ./scripts/e2e
-  E2E_ENGINES=replay E2E_BLOCK_GOOGLE=1 ./scripts/e2e
-  E2E_ENGINES=replay ./scripts/e2e-chrome
-  E2E_ENGINES=replay E2E_BLOCK_GOOGLE=1 ./scripts/e2e-chrome
+  # One build each, then both browsers at the same time; Zen's lines come after Brave's.
+  WXT_E2E=1 ./scripts/npm run -s build:firefox >/dev/null
+  WXT_E2E=1 ./scripts/npx wxt build -b chrome --mode e2e >/dev/null
+  export E2E_ENGINES=replay E2E_NO_BUILD=1
+  both() { E2E_BLOCK_GOOGLE=0 "$1" && E2E_BLOCK_GOOGLE=1 "$1"; }
+  mkdir -p .output/e2e
+  both ./scripts/e2e >.output/e2e/gate.log 2>&1 & ZEN=$!
+  BAD=0
+  both ./scripts/e2e-chrome || BAD=1
+  wait "$ZEN" || BAD=1
+  cat .output/e2e/gate.log
+  [ "$BAD" = 0 ] || { echo "gate: FAIL in the e2e, see FAIL and MISS above" >&2; exit 1; }
 fi
 ./scripts/npm run -s gate
 echo "gate: pass ($([ "$FULL" = 1 ] && echo full || echo fast))"

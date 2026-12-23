@@ -107,6 +107,13 @@ export function focusedModal(): Element | undefined {
   return layerOf(a, ':modal');
 }
 
+/** The host whose exclusion counts here. about:blank and srcdoc frames have no hostname, but the origin of the page that made
+ *  them. In a sandbox they have not even that: neither browser runs content scripts there (measured in Zen and Brave). */
+export function pageHost(): string {
+  if (location.protocol !== 'about:') return location.hostname;
+  try { return new URL(self.origin).hostname; } catch { return ''; }
+}
+
 export function hostExcluded(host: string, excluded: readonly string[]): boolean {
   for (const e of excluded) {
     const x = e.trim().toLowerCase();

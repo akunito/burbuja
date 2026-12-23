@@ -1,5 +1,5 @@
 """Zen/Firefox e2e: temporary add-on install + real selection/click on local fixture pages."""
-import os, sys, time, glob, zipfile, io, traceback, threading, functools
+import os, re, sys, time, glob, zipfile, io, traceback, threading, functools
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
@@ -56,16 +56,23 @@ def main(names):
         from tests.e2e.engines_mock import Mock
         mock = Mock(ENGINES).start()
     import tests.e2e.cases as cases
+    import tests.e2e.cases_more as more
+    more.MOCK = mock
+    log = open(f'{OUT}/geckodriver.log', 'w+', encoding='utf-8', errors='replace')  # selenium appends to it
     d = driver()
     failed = 0
     try:
         addon = d.install_addon(xpi(), temporary=True)
         print('addon installed:', addon, '| browser', d.capabilities.get('browserName'), d.capabilities.get('browserVersion'), '| engines', ENGINES)
-        default = cases.BLOCKED if os.environ.get('E2E_BLOCK_GOOGLE') == '1' else cases.ALL
+        default = cases.BLOCKED if os.environ.get('E2E_BLOCK_GOOGLE') == '1' else cases.ALL + more.ALL
         for name in names or default:
             t0 = time.perf_counter()
             try:
-                getattr(cases, name)(d)
+                (getattr(more, name, None) if name in more.ALL else getattr(cases, name))(d)
+                # the log has every console, pages and background, with other letters than ASCII as \u0144 or \xE1
+                lines = re.sub(r'\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))', lambda m: chr(int(m[1] or m[2], 16)), log.read()).splitlines()
+                said = [line for line in lines if any(t in line for t in more.TEXTS)]
+                assert not said, f'text of the user in the console: {said}'
                 print(f'PASS {name} ({time.perf_counter()-t0:.2f}s)')
             except Exception:
                 failed += 1

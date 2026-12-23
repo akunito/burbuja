@@ -17,17 +17,24 @@ export default defineBackground(() => {
   const live = liveSettings();
   let deeplKey = '';
   let keyBlocked = false;
+  let keyUnread = false;
   // No consent → no key → the chain skips DeepL. Chained: a slow read must not bring a withdrawn key back.
   let keyP: Promise<void> = Promise.resolve();
   const refreshKey = () => (keyP = keyP.then(async () => {
-    const k = await loadDeepLKey();
+    const k = await loadDeepLKey().catch(() => undefined);
+    keyUnread = k === undefined;
     keyBlocked = !!k && !(await hasKeyConsent());
-    deeplKey = keyBlocked ? '' : k;
+    deeplKey = keyBlocked ? '' : k ?? '';
   }));
   // Rejects while the settings cannot be read: then nothing is sent, because an engine the user switched off could get the
   // text. The bubble shows the failure with Retry, which reads them again.
-  const keyRead = refreshKey();
-  const ready = async () => { await keyRead; return live.load(); };
+  // A key that cannot be read is read again too, but costs DeepL only: most people have none.
+  void refreshKey();
+  const ready = async () => {
+    await keyP;
+    if (keyUnread) await refreshKey();
+    return live.load();
+  };
   live.load().catch(() => {});  // ahead of the first request
   browser.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch[DEEPL_KEY]) void refreshKey(); });
   if (import.meta.env.BROWSER === 'firefox') {
@@ -99,6 +106,13 @@ export default defineBackground(() => {
         agreed = true;
         // not stored (disk full): the user did agree, so it counts until this worker stops, and then the notice comes back
         browser.storage.local.set({ [CONSENT_KEY]: CONSENT_VERSION }).then(() => sendResponse(true), () => sendResponse(true));
+        return true;
+      case 'askConsent':
+        if (import.meta.env.BROWSER === 'firefox') return false;
+        hasAgreed().catch(() => false).then((yes) => {
+          sendResponse(yes);
+          if (!yes) void browser.tabs.create({ url: browser.runtime.getURL('/options.html#consent' as '/options.html'), openerTabId: sender.tab?.id });
+        });
         return true;
       case 'openOptions':
         browser.runtime.openOptionsPage();

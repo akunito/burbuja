@@ -2,9 +2,10 @@
 accepts the self-signed cert (acceptInsecureCerts), so the built add-on talks to this server unchanged.
 replay: answer from tests/e2e/fixtures/engines.json; a request with no recording is a MISS and fails the run.
 record: forward to the real host (IPs resolved on the host, E2E_UPSTREAM) and save the 2xx replies; any other
-status is a MISS."""
-import base64, hashlib, http.client, json, os, socket, ssl, threading
+status is a MISS. The cases can make a host fail, hang or answer late, and read what was asked."""
+import base64, hashlib, http.client, json, os, socket, ssl, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote_plus
 
 FIXTURES = '/app/tests/e2e/fixtures/engines.json'
 CERT, KEY = '/etc/burbuja-e2e/cert.pem', '/etc/burbuja-e2e/key.pem'
@@ -32,6 +33,11 @@ class Mock:
         self.mode = mode
         self.misses: list[str] = []
         self.recorded = 0
+        self.fail: dict[str, int] = {}  # host → status. 503 and 429 also make the add-on leave the engine alone for 60 s
+        self.hang: set[str] = set()  # hosts that never answer
+        self.late: list[float] = []  # seconds that the next requests wait, one each
+        self.seen: list[str] = []  # 'METHOD host/path' without the query
+        self.full: list[str] = []  # the same requests with their query and body
         self.lock = threading.Lock()
         try:
             with open(FIXTURES, encoding='utf-8') as f:
@@ -43,6 +49,20 @@ class Mock:
     def handle(self, h: BaseHTTPRequestHandler):
         body = h.rfile.read(int(h.headers.get('Content-Length') or 0))
         host = (h.headers.get('Host') or '').split(':')[0]
+        self.seen.append(f"{h.command} {host}{h.path.split('?')[0]}")
+        self.full.append(f'{h.command} {host}{unquote_plus(h.path)} {body.decode(errors="replace")}')
+        with self.lock:
+            wait = self.late.pop(0) if self.late else 0
+        if host in self.hang:
+            time.sleep(20)
+            h.close_connection = True
+            return
+        if status := self.fail.get(host):
+            h.send_response(status)
+            h.send_header('Content-Length', '0')
+            h.end_headers()
+            return
+        time.sleep(wait)
         k = key(h.command, host, h.path, body)
         if (h.headers.get('Origin') or '').startswith('moz-extension'):  # src/engines/types.ts ANONYMOUS
             with self.lock:
@@ -67,8 +87,11 @@ class Mock:
         h.send_response(rec['status'])
         h.send_header('Content-Type', rec['type'])
         h.send_header('Content-Length', str(len(data)))
-        h.end_headers()
-        h.wfile.write(data)
+        try:
+            h.end_headers()
+            h.wfile.write(data)
+        except OSError:  # the add-on gave the request up while it was late
+            h.close_connection = True
 
     def fetch(self, h: BaseHTTPRequestHandler, host: str, body: bytes) -> dict:
         c = _Upstream(host, self.upstream[host])
@@ -81,6 +104,12 @@ class Mock:
             c.close()
         textual = 'json' in t or t.startswith('text/')
         return {'status': r.status, 'type': t, **({'text': data.decode()} if textual else {'b64': base64.b64encode(data).decode()})}
+
+    def well(self):
+        """Every host answers again."""
+        self.fail.clear()
+        self.hang.clear()
+        self.late.clear()
 
     def save(self):
         with open(FIXTURES, 'w', encoding='utf-8') as f:

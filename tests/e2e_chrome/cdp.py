@@ -74,6 +74,10 @@ class CdpError(WebDriverException):
     pass
 
 
+class TabGone(CdpError):
+    pass
+
+
 class Pipe:
     """One browser process. Commands go to fd 3, replies and events come back on fd 4, each message ends with a NUL."""
 
@@ -93,6 +97,7 @@ class Pipe:
         self.n = 0
         self.lock = threading.Lock()
         self.waiting: dict[int, queue.Queue] = {}
+        self.of: dict[int, str | None] = {}  # the session each waiting command went to
         self.events: list[dict] = []
         self.cond = threading.Condition()
         threading.Thread(target=self._read, daemon=True).start()
@@ -105,11 +110,19 @@ class Pipe:
                 m = json.loads(bytes(buf[:i]))
                 del buf[:i + 1]
                 if 'id' in m:
+                    self.of.pop(m['id'], None)
                     if q := self.waiting.pop(m['id'], None):
                         q.put(m)
                 else:
                     if m['method'] == 'Page.javascriptDialogOpening':  # alert, "leave this page?": the page is frozen until it is answered
                         self.post('Page.handleJavaScriptDialog', {'accept': True}, m['sessionId'])
+                    if m['method'] == 'Target.detachedFromTarget':  # what is still unanswered there never will be
+                        with self.lock:
+                            lost = [i for i, session in self.of.items() if session == m['params']['sessionId']]
+                        for i in lost:
+                            self.of.pop(i, None)
+                            if q := self.waiting.pop(i, None):
+                                q.put({'gone': True})
                     with self.cond:
                         self.events.append(m)
                         self.cond.notify_all()
@@ -122,6 +135,7 @@ class Pipe:
             i = self.n
             if reply:
                 self.waiting[i] = reply
+                self.of[i] = session
             m = {'id': i, 'method': method, 'params': params or {}}
             if session:
                 m['sessionId'] = session
@@ -135,7 +149,10 @@ class Pipe:
             r = q.get(timeout=timeout)
         except queue.Empty:
             self.waiting.pop(i, None)
+            self.of.pop(i, None)
             raise TimeoutException(f'{method}: no reply in {timeout} s') from None
+        if 'gone' in r:
+            raise TabGone(f'{method}: the tab closed before the reply')
         if 'error' in r:
             raise CdpError(f"{method}: {r['error'].get('message')} {r['error'].get('data', '')}")
         return r['result']
@@ -309,7 +326,10 @@ class Brave(WebDriver):
 
     def _up(self, button=0):
         self.buttons = 0
-        self._mouse('mouseReleased', *self.mouse, ('left', 'middle', 'right')[button], self.last_click[3])
+        try:
+            self._mouse('mouseReleased', *self.mouse, ('left', 'middle', 'right')[button], self.last_click[3])
+        except TabGone:  # a button that closes its own tab: 2 of 80 such clicks got no reply (measured)
+            pass
 
     def click_at(self, x, y):
         self._move(x, y)

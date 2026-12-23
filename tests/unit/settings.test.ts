@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { DEFAULTS, editSettings, liveSettings, mergeHosts, normalize, saveSettings } from '../../src/settings';
+import { DEFAULTS, TooLong, editSettings, liveSettings, mergeHosts, normalize, saveSettings } from '../../src/settings';
 
 describe('normalize', () => {
   it('defaults on garbage', () => expect(normalize(null)).toEqual(DEFAULTS));
@@ -52,15 +52,83 @@ describe('editSettings', () => {
     await edit.save(() => ({ showDict: false }));
     expect(await stored()).toMatchObject({ targetLang: 'fr', showDict: false });
   });
-  it('a change that cannot be written goes back on screen', async () => {
-    const shown: boolean[] = [];
-    const edit = editSettings((s) => shown.push(s.showDict));
+  it('one write at a time, the next with everything changed meanwhile: Firefox may store writes that overlap in another order', async () => {
+    const edit = editSettings(() => {});
     await edit.load();
-    const set = vi.spyOn(fakeBrowser.storage.sync, 'set').mockRejectedValue(new Error('quota'));
-    await expect(edit.save(() => ({ showDict: false }))).rejects.toThrow('quota');
+    const real = fakeBrowser.storage.sync.set.bind(fakeBrowser.storage.sync);
+    let first = true;
+    const set = vi.spyOn(fakeBrowser.storage.sync, 'set').mockImplementation(async (x: object) => {
+      const wait = first ? 20 : 0;
+      first = false;
+      await new Promise((r) => setTimeout(r, wait));
+      return real(x);
+    });
+    const add = (h: string) => edit.save((s) => ({ excludedHosts: [...s.excludedHosts, h] }));
+    await Promise.all([add('a'), add('b'), add('c')]);
+    expect(await stored()).toMatchObject({ excludedHosts: ['a', 'b', 'c'] });
+    expect(set).toHaveBeenCalledTimes(2);
+    const left = [add('d'), add('e')];
+    edit.flush(); // the page goes away: nothing waits for the write under way
+    expect(set).toHaveBeenCalledTimes(4);
+    expect(set.mock.calls.at(-1)).toMatchObject([{ settings: { excludedHosts: ['a', 'b', 'c', 'd', 'e'] } }]);
+    await Promise.all(left);
+    edit.flush();
+    expect(set.mock.calls.length).toBeLessThanOrEqual(5); // nothing waits, nothing is written
     set.mockRestore();
+  });
+  it('refused writes: the changes stay on screen and one write for all follows, on what was stored elsewhere meanwhile', async () => {
+    vi.useFakeTimers();
+    const shown: string[] = [];
+    const refused = vi.fn();
+    const edit = editSettings((s) => shown.push(`${s.targetLang}|${s.excludedHosts}|${s.showDict}`), refused);
+    await edit.load();
+    const set = vi.spyOn(fakeBrowser.storage.sync, 'set').mockRejectedValue(new Error('This request exceeds the MAX_WRITE_OPERATIONS_PER_MINUTE quota.'));
+    const add = (h: string) => edit.save((s) => ({ excludedHosts: [...s.excludedHosts, h] }));
+    let done = 0;
+    const saves = [add('a'), add('b'), edit.save(() => ({ showDict: false }))].map((p) => p.then(() => { done++; }));
+    await vi.advanceTimersByTimeAsync(12_000); // two attempts later
+    expect([shown.at(-1), done, refused.mock.calls.length, set.mock.calls.length]).toEqual(['|a,b|false', 0, 1, 4]);
+    saves.push(add('c'));
+    set.mockRestore();
+    await saveSettings({ ...DEFAULTS, targetLang: 'fr', excludedHosts: ['other'] });
+    expect(shown.at(-1)).toBe('|a,b,c|false');
+    const again = vi.spyOn(fakeBrowser.storage.sync, 'set');
+    await vi.advanceTimersByTimeAsync(5000);
+    await Promise.all(saves);
+    expect(again).toHaveBeenCalledTimes(1);
+    expect(await stored()).toEqual({ ...DEFAULTS, targetLang: 'fr', excludedHosts: ['other', 'a', 'b', 'c'], showDict: false });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect([shown.at(-1), again.mock.calls.length]).toEqual(['fr|other,a,b,c|false', 1]);
+    await edit.save(() => ({ showDict: true })); // and writes go out at once again
+    expect(again).toHaveBeenCalledTimes(2);
+    again.mockRestore();
+    vi.useRealTimers();
+  });
+  it('a refused change does not come back over a later one that was stored', async () => {
+    vi.useFakeTimers();
+    const edit = editSettings(() => {});
+    await edit.load();
+    const set = vi.spyOn(fakeBrowser.storage.sync, 'set').mockRejectedValueOnce(new Error('quota'));
+    const saves = [edit.save(() => ({ targetLang: 'fr' })), edit.save(() => ({ targetLang: 'de' }))];
+    await vi.advanceTimersByTimeAsync(6000);
+    await Promise.all(saves);
+    expect(await stored()).toMatchObject({ targetLang: 'de' });
+    set.mockRestore();
+    vi.useRealTimers();
+  });
+  it('a change too long to be stored is refused at once: nothing written, the old value stays, the next change works', async () => {
+    const shown: number[] = [];
+    const edit = editSettings((s) => shown.push(s.excludedHosts.length));
+    await edit.load();
+    const set = vi.spyOn(fakeBrowser.storage.sync, 'set');
+    const hosts = Array.from({ length: 450 }, (_, i) => `host${String(i).padStart(4, '0')}.example.com`);
+    await expect(edit.save(() => ({ excludedHosts: hosts }))).rejects.toBeInstanceOf(TooLong);
+    expect(set).not.toHaveBeenCalled();
+    set.mockRestore();
+    await edit.save(() => ({ excludedHosts: hosts.slice(0, 300) }));
     await idle();
-    expect(shown).toEqual([false, true]);
+    expect(shown).not.toContain(450);
+    expect((await stored() as { excludedHosts: string[] }).excludedHosts.length).toBe(300);
   });
 });
 

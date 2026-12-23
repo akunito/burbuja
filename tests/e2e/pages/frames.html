@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>frames</title>
+<style>body{margin:0} #pl{position:absolute;left:20px;top:530px;margin:0;font:16px/1.5 sans-serif} iframe{position:absolute;width:500px;height:240px;box-sizing:border-box;border:1px solid #888}</style></head>
+<body>
+<p id="pl">Dzień dobry, jak się masz dzisiaj?</p>
+<iframe id="plain" src="basic.html" style="left:0;top:0"></iframe>
+<iframe id="blank" style="left:510px;top:0"></iframe>
+<iframe id="srcdoc" style="left:0;top:250px" srcdoc="<p id=pl style='margin:20px'>Dzień dobry, jak się masz dzisiaj?</p>"></iframe>
+<script>
+  document.getElementById('blank').contentDocument.body.innerHTML = '<p id="pl" style="margin:20px">Dzień dobry, jak się masz dzisiaj?</p>';
+</script>
+</body></html>

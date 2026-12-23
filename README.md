@@ -164,7 +164,7 @@ Load the Firefox build temporarily from `about:debugging` → This Firefox → L
 
 ```bash
 scripts/gate                 # typecheck, unit tests, builds, repo rules, web-ext lint (pre-push hook)
-scripts/gate --full          # + the Zen e2e below on recorded engine replies
+scripts/gate --full          # + the Zen and the Brave e2e below at the same time, on recorded engine replies, also with Google blocked
 git config core.hooksPath .githooks   # once per clone: run scripts/gate on every push
 ./scripts/npm test           # unit tests on captured engine responses
 ./scripts/npm run smoke      # live canary against Google/Bing/TTS
@@ -173,6 +173,7 @@ E2E_ENGINES=live ./scripts/e2e     # the same against the real Google/Bing
 E2E_ENGINES=record ./scripts/e2e   # live, and rewrites tests/e2e/fixtures/engines.json
 E2E_BLOCK_GOOGLE=1 ./scripts/e2e   # Google unreachable → fallback must answer
 E2E_ENGINES=live ./scripts/e2e screenshots   # regenerates docs/screenshots/ (not part of the suite)
+./scripts/e2e-chrome         # the same cases and the Chrome-only ones in the host's Brave (headless, throwaway profile)
 ./scripts/e2e migration      # the signed 0.1.0 updates to this version and then follows addons.mozilla.org, settings kept
 scripts/release --dry-run    # everything of an addons.mozilla.org submission but the upload (docs/amo-listing.md)
 ```

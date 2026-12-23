@@ -11,9 +11,9 @@ import type { EngineId } from '../../src/engines/types';
 import { uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
 import type { CommandMsg, ToBackground, TranslateReply, TtsReply } from '../../src/messages';
-import { focusedModal, frame, hostExcluded, layerOf, nest, pickSelection, type Picked } from '../../src/selection';
+import { focusedModal, frame, hostExcluded, layerOf, nest, pageHost, pickSelection, type Picked } from '../../src/selection';
 import { type Settings, enabledEngines, liveSettings } from '../../src/settings';
-import { type Actions, App, type ViewState } from './App';
+import { type Actions, App, type PanelState, type ViewState } from './App';
 import css from './bubble.css?inline';
 import noticeCss from './notice.css?inline';
 
@@ -43,7 +43,7 @@ export default defineContentScript({
     if (import.meta.env.WXT_E2E === '1') document.documentElement.dataset.burbuja = 'loaded';
     // An open bubble follows theme, dictionary and engine menu; its text and languages stay as they are, nothing is sent again.
     // The menu must follow: it asks for an engine by name, which the background answers also with one that is switched off.
-    const iconAllowed = (s: Settings) => s.trigger === 'icon' && !hostExcluded(location.hostname, s.excludedHosts);
+    const iconAllowed = (s: Settings) => s.trigger === 'icon' && !hostExcluded(pageHost(), s.excludedHosts);
     const changed = (s: Settings) => {
       if (view.panel) view.panel.enginesEnabled = enabledEngines(s);
       if (view.icon && !iconAllowed(s)) hideIcon();
@@ -316,10 +316,15 @@ export default defineContentScript({
         paint();
         leave();
       },
-      agree() {
+      agree(seen) {
         const p = view.panel;
         const run = p?.refused;
         if (import.meta.env.BROWSER === 'firefox' || !p || !run) return;
+        if (!seen) {  // asked again in a tab of ours, where no page can cover it; true: the user has agreed there already
+          askedElsewhere = p;
+          send<boolean>({ type: 'askConsent' }).then((agreed) => { if (agreed && view.panel === p) run(); }, () => {});
+          return;
+        }
         const id = ++reqId;
         p.refused = undefined;  // at once: a double click must not run it twice
         p.loading = true;
@@ -333,6 +338,15 @@ export default defineContentScript({
       },
       settings() { if (!ctx.isInvalid) void send({ type: 'openOptions' }); },
     };
+
+    let askedElsewhere: PanelState | undefined;
+    if (import.meta.env.BROWSER !== 'firefox') {
+      ctx.addEventListener(document, 'visibilitychange', () => {
+        if (document.hidden || !askedElsewhere || askedElsewhere !== view.panel) return;
+        askedElsewhere = undefined;
+        view.panel.refused?.();
+      });
+    }
 
     const inOurUi = (e: Event) => !!ui && e.composedPath().includes(ui.shadowHost);
 
@@ -380,13 +394,16 @@ export default defineContentScript({
 
     // a press that began in the bubble (a drag) may end over the page, e.g. when Esc removed the bubble meanwhile
     let ourPress = false;
+    // Not isTrusted: made by the page's own script. It must not open, move or close anything of ours.
     ctx.addEventListener(document, 'pointerdown', (e: PointerEvent) => {
+      if (!e.isTrusted) return;
       if ((ourPress = inOurUi(e))) return;
       pending = undefined;
       if (view.icon || view.panel) actions.close();
     }, { capture: true });
 
     ctx.addEventListener(document, 'pointerup', (e: PointerEvent) => {
+      if (!e.isTrusted) return;
       const ours = ourPress;
       ourPress = false;  // consumed here: a page may hide its own next pointerdown from us
       if (e.button !== 0 || ours || inOurUi(e)) return;
@@ -396,11 +413,11 @@ export default defineContentScript({
     }, { capture: true });
 
     // no pointerup follows, e.g. a native drag of the bubble's own text
-    ctx.addEventListener(document, 'pointercancel', () => { ourPress = false; }, { capture: true });
+    ctx.addEventListener(document, 'pointercancel', (e) => { if (e.isTrusted) ourPress = false; }, { capture: true });
 
     let keyTimer = 0;
     ctx.addEventListener(document, 'keyup', (e: KeyboardEvent) => {
-      if (inOurUi(e) || !(e.shiftKey || e.key === 'Shift' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a'))) return;
+      if (!e.isTrusted || inOurUi(e) || !(e.shiftKey || e.key === 'Shift' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a'))) return;
       clearTimeout(keyTimer);
       keyTimer = window.setTimeout(() => void check(), 250);
     }, { capture: true });
@@ -429,7 +446,7 @@ export default defineContentScript({
       const m = raw as CommandMsg;
       if (m?.type !== 'command' || m.name !== 'translate-selection') return;
       void settings.load().then((s) => {
-        if (hostExcluded(location.hostname, s.excludedHosts)) return;
+        if (hostExcluded(pageHost(), s.excludedHosts)) return;
         const picked = pickSelection(document, { ignoreEditable: false, maxChars: s.maxChars, host: ui?.shadowHost });
         if (picked) void open(picked);
       }, () => {});

@@ -78,9 +78,6 @@
   "uiPrivacyPolicy": {
     "message": "Privacy policy"
   },
-  "uiTryAll": {
-    "message": "Try other engines"
-  },
   "uiDictionary": {
     "message": "Dictionary"
   },
@@ -237,6 +234,15 @@
   },
   "optSaved": {
     "message": "Saved"
+  },
+  "optNotSaved": {
+    "message": "Not saved. Try again."
+  },
+  "optNotSavedYet": {
+    "message": "Not saved yet. Burbuja tries again every few seconds; leave this page open."
+  },
+  "optTooLong": {
+    "message": "Not saved: the list of disabled sites is too long. The browser has room for about 350; remove some."
   },
   "optPrivacy": {
     "message": "Selected text goes only to the engines enabled above, and only when you ask for a translation. Listen uses Google's voice, or your browser's if both Google engines are off. No telemetry."

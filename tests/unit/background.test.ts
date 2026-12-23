@@ -82,6 +82,15 @@ describe('background', () => {
     get.mockRestore();
     expect((await translate()).attempts.map((a) => a.engine)).toEqual(['bing', 'deepl']);
   });
+  it('an unreadable DeepL key costs DeepL only, and is read again for the next request', async () => {
+    granted = ['authenticationInfo'];
+    const get = vi.spyOn(fakeBrowser.storage.local, 'get').mockRejectedValue(new Error('x'));
+    await start({}, 'k:fx');
+    expect((await translate()).ok).toBe(true);
+    expect((await translate({ engine: 'deepl' })).ok).toBe(false);
+    get.mockRestore();
+    expect((await translate({ engine: 'deepl' })).ok).toBe(true);
+  });
   it('a failing consent API costs DeepL only, not the other engines', async () => {
     granted = 'throws';
     await start({}, 'k:fx');

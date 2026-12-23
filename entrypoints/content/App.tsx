@@ -8,6 +8,7 @@ import type { ChainResult } from '../../src/engines/chain';
 import { ENGINE_IDS, type EngineId } from '../../src/engines/types';
 import { ENGINE_LABEL, errText, t } from '../../src/i18n';
 import type { Picked } from '../../src/selection';
+import { watchSeen } from '../../src/seen';
 import { clampBox, frame, place } from '../../src/selection';
 
 export interface PanelState {
@@ -42,7 +43,8 @@ export interface Actions {
   copy(): Promise<boolean>;
   close(): void;
   settings(): void;
-  agree(): void;
+  /** seen: src/seen.ts */
+  agree(seen: boolean): void;
 }
 
 const I = {
@@ -81,6 +83,12 @@ export function App({ s, a }: { s: ViewState; a: Actions }) {
 /** The text takes the focus, so that it is read out and Tab goes on to its buttons, but Enter alone does not agree. */
 function Notice({ a }: { a: Actions }) {
   const text = useRef<HTMLParagraphElement>(null);
+  const watch = useRef<ReturnType<typeof watchSeen>>();
+  useLayoutEffect(() => {
+    const w = watch.current = watchSeen(text.current!.parentElement!);
+    return w.stop;
+  }, []);
+  const agree = () => { const seen = watch.current!.seen(); if (seen !== undefined) a.agree(seen); };
   useLayoutEffect(() => {
     const el = text.current!;
     const before = document.activeElement as HTMLElement | null;
@@ -92,7 +100,7 @@ function Notice({ a }: { a: Actions }) {
       <p ref={text} tabIndex={-1} data-testid="consent-text">{t('uiConsent')}</p>
       <a class="link" href="https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md" target="_blank" rel="noopener noreferrer">{t('uiPrivacyPolicy')}</a>
       <div>
-        <button class="agree" data-testid="agree" onClick={a.agree}>{t('uiAgree')}</button>
+        <button class="agree" data-testid="agree" onClick={agree}>{t('uiAgree')}</button>
         <button data-testid="not-now" onClick={a.close}>{t('uiNotNow')}</button>
       </div>
     </div>

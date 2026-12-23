@@ -46,6 +46,53 @@ export function syncOnlyInSettings(file, src) {
     : [];
 }
 
+/** Requests are made in two places, both without cookies and without the disk cache (tests/unit/requests.test.ts). */
+export function requestsOnlyInTwo(file, src) {
+  return !['src/engines/types.ts', 'src/tts.ts'].includes(file) && /\bfetch\(|\bXMLHttpRequest\b|\bsendBeacon\b|\bWebSocket\b|\bEventSource\b/.test(src)
+    ? [`${file}: makes a request of its own — use doFetch (src/engines/types.ts), which leaves out cookies and the disk cache`]
+    : [];
+}
+
+/** Text in pages is in frames too, also in frames without an address of their own. */
+export function framesInManifest(browser, m) {
+  const out = [];
+  for (const c of m.content_scripts ?? []) {
+    for (const k of ['all_frames', 'match_about_blank']) if (c[k] !== true) out.push(`${browser} manifest: ${k} of the content script is ${c[k]} — nothing would work in ${k === 'all_frames' ? 'frames' : 'about:blank and srcdoc frames'}; set it in entrypoints/content/index.tsx`);
+  }
+  return out;
+}
+
+// Keys that no code names, each with the reason why it stays. None now.
+const UNUSED_OK = new Set([]);
+/** Each text exists in every language with the same placeholders, and every text the code asks for exists. t() shows the bare key otherwise. */
+export function texts(byLocale, sources) {
+  const out = [];
+  const { en } = byLocale;
+  const holes = (m) => Object.keys(m.placeholders ?? {}).sort().join() + (m.message.match(/\$\w+\$/g) ?? []).sort().join();
+  for (const [loc, messages] of Object.entries(byLocale)) {
+    const f = `public/_locales/${loc}/messages.json`;
+    for (const k of Object.keys(en)) if (!messages[k]?.message) out.push(`${f}: ${k} is missing — people with that language read the English text`);
+    for (const [k, m] of Object.entries(messages)) {
+      if (!en[k]) out.push(`${f}: ${k} is not in the English file, the default — add it there or drop it`);
+      else if (holes(m) !== holes(en[k])) out.push(`${f}: ${k} does not have the placeholders of the English text`);
+    }
+  }
+  const used = new Set([...sources.matchAll(/\bt\(\s*['"`](\w+)['"`]|['"`]((?:ui|opt|err)[A-Z]\w*)['"`]|__MSG_(\w+)__/g)].map((m) => m[1] ?? m[2] ?? m[3]));
+  for (const k of used) if (!en[k]) out.push(`the code asks for the text ${k}, which is not in public/_locales/en/messages.json`);
+  for (const k of Object.keys(en)) if (!used.has(k) && !UNUSED_OK.has(k)) out.push(`public/_locales: no code uses ${k} — drop it from the three files, or add it to UNUSED_OK in scripts/checks.mjs with the reason`);
+  return out;
+}
+
+const RECEIVERS = ['Google', 'Microsoft Bing', 'DeepL'];
+/** Chrome's data notice names everyone who gets the text, in every language. */
+export function noticeNames(byLocale) {
+  const out = [];
+  for (const loc of ['en', 'es', 'pl']) {
+    for (const name of RECEIVERS) if (!byLocale[loc]?.uiConsent?.message.includes(name)) out.push(`public/_locales/${loc}: uiConsent does not name ${name} — the user agrees to what this text says (docs/chrome-listing.md, Consent)`);
+  }
+  return out;
+}
+
 /** Firefox manifest goes to AMO as a listed add-on: AMO rejects update_url, and without the id it would create a new add-on. */
 export function listedManifest(m) {
   const g = m.browser_specific_settings?.gecko ?? {};
@@ -190,7 +237,9 @@ function run() {
   }
   const srcs = [...walk('src'), ...walk('entrypoints')];
   if (!srcs.some((f) => f === 'src/settings.ts')) v.push('src/settings.ts not found — point syncOnlyInSettings in scripts/checks.mjs at the settings module');
-  for (const f of srcs) v.push(...syncOnlyInSettings(f, readFileSync(f, 'utf8')));
+  for (const f of srcs) v.push(...syncOnlyInSettings(f, readFileSync(f, 'utf8')), ...requestsOnlyInTwo(f, readFileSync(f, 'utf8')));
+  const locales = Object.fromEntries(readdirSync('public/_locales').map((l) => [l, JSON.parse(readFileSync(`public/_locales/${l}/messages.json`, 'utf8'))]));
+  v.push(...texts(locales, [...srcs, 'wxt.config.ts'].map((f) => readFileSync(f, 'utf8')).join('\n')), ...noticeNames(locales));
   for (const p of ['.output/firefox-mv2/content-scripts/content.js', '.output/chrome-mv3/content-scripts/content.js']) {
     const js = readFileSync(p, 'utf8');
     v.push(...contentNoEngineHosts(p, js), ...noE2eBuild(p, js), ...hostNameRandom(p, js));
@@ -199,11 +248,12 @@ function run() {
   v.push(...noHosts(`${dir}/content-scripts/content.js`, readFileSync(`${dir}/content-scripts/content.js`, 'utf8')));
   for (const n of readdirSync(`${dir}/chunks`)) v.push(...noHosts(`${dir}/chunks/${n}`, readFileSync(`${dir}/chunks/${n}`, 'utf8')));
   const manifest = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8'));
-  v.push(...chromeManifest(JSON.parse(readFileSync('.output/chrome-mv3/manifest.json', 'utf8'))));
-  v.push(...summaries(Object.fromEntries(readdirSync('public/_locales').map((l) => [l, JSON.parse(readFileSync(`public/_locales/${l}/messages.json`, 'utf8')).extDescription.message])), readFileSync('docs/chrome-listing.md', 'utf8')));
+  const chrome = JSON.parse(readFileSync('.output/chrome-mv3/manifest.json', 'utf8'));
+  v.push(...chromeManifest(chrome), ...framesInManifest('Chrome', chrome), ...framesInManifest('Firefox', manifest));
+  v.push(...summaries(Object.fromEntries(Object.entries(locales).map(([l, m]) => [l, m.extDescription.message])), readFileSync('docs/chrome-listing.md', 'utf8')));
   const halves = (d) => ({ 'background.js': readFileSync(`.output/${d}/background.js`, 'utf8'), 'content.js': readFileSync(`.output/${d}/content-scripts/content.js`, 'utf8') });
-  v.push(...noticeOnlyInChrome(halves('firefox-mv2'), halves('chrome-mv3')));
   const options = readdirSync(`${dir}/chunks`).map((n) => readFileSync(`${dir}/chunks/${n}`, 'utf8')).join('\n');
+  v.push(...noticeOnlyInChrome({ ...halves('firefox-mv2'), 'options page': options }, halves('chrome-mv3')));
   v.push(...listedManifest(manifest), ...dataDeclared(manifest, readFileSync(`${dir}/background.js`, 'utf8'), options, readFileSync('docs/privacy-policy.md', 'utf8')));
   v.push(...amoMetadata(JSON.parse(readFileSync('docs/amo-metadata.json', 'utf8')), readFileSync('docs/amo-listing.md', 'utf8'), JSON.parse(readFileSync('package.json', 'utf8')).version));
   let raw;
@@ -226,6 +276,8 @@ function selfTest() {
   const meta = (over = {}) => ({ name: { 'en-US': 'N' }, summary: { 'en-US': 'S' }, description: { 'en-US': 'D' }, categories: ['c'], version: ver('Burbuja 1.0.0'), ...over });
   const cr = (over) => chromeManifest({ permissions: ['storage'], host_permissions: CHROME_HOSTS, content_scripts: [{ matches: ['<all_urls>'] }], minimum_chrome_version: '140', commands: { c: { suggested_key: { default: 'Alt+Shift+Y' } } }, ...over }).length;
   const amo = (over, listing = 'N S D Burbuja 1.0.0') => amoMetadata(meta(over), listing, '1.0.0').length;
+  const loc = (...keys) => Object.fromEntries(keys.map((k) => [k, { message: 'x' }]));
+  const notice = (message) => Object.fromEntries(['en', 'es', 'pl'].map((l) => [l, { uiConsent: { message } }]));
   const cases = [
     ['listedManifest bad update_url', listedManifest(gecko({ update_url: 'https://x/u.json' })).length === 1],
     ['listedManifest bad id', listedManifest(gecko({ id: 'x@y' })).length === 1],
@@ -276,6 +328,20 @@ function selfTest() {
     ['hostNameRandom bad one of two', hostNameRandom('c.js', 'x?`burbuja-ui`:`burbuja-ui-${f()}`').length === 1],
     ['hostNameRandom bad renamed', hostNameRandom('c.js', 'name:`bubble-ui`').length === 1],
     ['hostNameRandom good', hostNameRandom('c.js', 'name:`burbuja-ui-${crypto.getRandomValues(new Uint32Array(2)).join(`-`)}`').length === 0],
+    ['requestsOnlyInTwo bad', requestsOnlyInTwo('src/audio.ts', 'await fetch(url)').length === 1],
+    ['requestsOnlyInTwo good', requestsOnlyInTwo('src/audio.ts', 'await fetchTts(x); doFetch(y)').length + requestsOnlyInTwo('src/tts.ts', 'fetch(u)').length === 0],
+    ['framesInManifest bad', framesInManifest('x', { content_scripts: [{ all_frames: true }] }).length === 1 && framesInManifest('x', { content_scripts: [{ match_about_blank: true }] }).length === 1],
+    ['framesInManifest good', framesInManifest('x', { content_scripts: [{ all_frames: true, match_about_blank: true }] }).length === 0],
+    ['texts good', texts({ en: loc('uiA', 'optB', 'extName'), pl: loc('uiA', 'optB', 'extName') }, `t(x ? 'uiA' : 'optB') __MSG_extName__`).length === 0],
+    ['texts bad missing in one language', texts({ en: loc('uiA'), pl: {} }, `t('uiA')`).length === 1],
+    ['texts bad only in one language', texts({ en: loc('uiA'), pl: loc('uiA', 'uiB') }, `t('uiA')`).length === 1],
+    ['texts bad placeholder', texts({ en: loc('uiA'), pl: { uiA: { message: 'x $P1$', placeholders: { p1: {} } } } }, `t('uiA')`).length === 1],
+    ['texts bad unknown key', texts({ en: loc('uiA') }, `t('uiA') t('uiNew')`).length === 1],
+    ['texts bad unknown key in a table', texts({ en: loc('uiA') }, `t('uiA') { http: 'errHttp' }`).length === 1],
+    ['texts bad unused', texts({ en: loc('uiA', 'uiB') }, `t('uiA')`).length === 1],
+    ['noticeNames good', noticeNames(notice('Google, Microsoft Bing, DeepL')).length === 0],
+    ['noticeNames bad', noticeNames({ ...notice('Google, Microsoft Bing, DeepL'), es: notice('Google, Microsoft Bing').es }).length === 1],
+    ['noticeNames bad language missing', noticeNames({ en: notice('Google, Microsoft Bing, DeepL').en }).length === 6],
     ['syncOnlyInSettings bad', syncOnlyInSettings('entrypoints/options/main.tsx', 'browser.storage.sync.set({ deeplKey })').length === 1],
     ['syncOnlyInSettings good', syncOnlyInSettings('src/settings.ts', 'browser.storage.sync.get(SYNC_KEY)').length === 0],
     ['lintBaseline bad error', lintBaseline({ errors: [{ code: 'X', message: 'm' }], warnings: [] }, {}).length === 1],

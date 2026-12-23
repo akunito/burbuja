@@ -1,5 +1,5 @@
 """Brave/Chromium e2e of the Chrome MV3 build: the cases of tests/e2e/cases.py plus the Chrome-only ones in cases.py here."""
-import functools, os, sys, threading, time, traceback
+import functools, json, os, sys, threading, time, traceback
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from tests.e2e_chrome.cdp import Brave
 
@@ -77,6 +77,22 @@ def our_errors(d):
     return out
 
 
+def consoles(d):
+    """What was written to the consoles of the pages since our_errors(), and of the worker that runs now: a new session gets
+    what a console already holds. Attached for a moment only, because a worker with a debugger never goes idle."""
+    with d.pipe.cond:
+        said = [e['params'] for e in d.pipe.events if e['method'] == 'Runtime.consoleAPICalled']
+    for t in d.targets('service_worker'):
+        s = d.cdp('Target.attachToTarget', {'targetId': t['targetId'], 'flatten': True}, browser=True)['sessionId']
+        with d.pipe.cond:
+            n = len(d.pipe.events)
+        d.pipe.send('Runtime.enable', session=s)
+        with d.pipe.cond:
+            said += [e['params'] for e in d.pipe.events[n:] if e['method'] == 'Runtime.consoleAPICalled']
+        d.cdp('Target.detachFromTarget', {'sessionId': s}, browser=True)
+    return [json.dumps(p['args'], ensure_ascii=False) for p in said]
+
+
 def main(names):
     serve_pages()
     mock = None
@@ -97,6 +113,8 @@ def main(names):
             try:
                 our_errors(d)
                 cases.get(name)(d)
+                said = [t for t in consoles(d) if any(x in t for x in cases.more.TEXTS)]
+                assert not said, f'text of the user in the console: {said}'
                 errors = our_errors(d)
                 assert name in cases.ERRORS_EXPECTED or not errors, f'errors from the add-on: {errors}'
                 print(f'PASS {name} ({time.perf_counter()-t0:.2f}s)')

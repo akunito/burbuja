@@ -11,7 +11,10 @@ export interface TtsMsg { type: 'tts'; text: string; lang: string }
 export interface OpenOptionsMsg { type: 'openOptions' }
 /** Chrome build: the user pressed the button of the data notice. Answered once it is stored. */
 export interface ConsentMsg { type: 'consent' }
-export type ToBackground = TranslateMsg | CancelMsg | TtsMsg | OpenOptionsMsg | ConsentMsg;
+/** Chrome build: the button was pressed where the notice cannot be seen well. Answers whether the user has agreed by now;
+ *  if not, the notice opens in the options page. */
+export interface AskConsentMsg { type: 'askConsent' }
+export type ToBackground = TranslateMsg | CancelMsg | TtsMsg | OpenOptionsMsg | ConsentMsg | AskConsentMsg;
 
 /** Chrome build: refused, nothing was sent. The bubble must show the data notice first. */
 export interface NeedsConsent { needsConsent?: true }

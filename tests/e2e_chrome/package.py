@@ -77,6 +77,7 @@ def main():
         ActionChains(d).key_down(Keys.ALT).key_down(Keys.SHIFT).send_keys('Y').key_up(Keys.SHIFT).key_up(Keys.ALT).perform()
         agree = wait(d, lambda: bubble(d, 'agree'), msg='the shortcut did not open the data notice')
         assert not mock.seen, f'sent before the consent: {mock.seen}'
+        time.sleep(1)  # the button does nothing until the notice was in view for half a second
         x0, y0, x1, _, _, y1, *_ = d.cdp('DOM.getBoxModel', {'backendNodeId': agree['backendNodeId']})['model']['content']
         d.click_at((x0 + x1) / 2, (y0 + y1) / 2)
         out = text(wait(d, lambda: bubble(d, 'out'), msg='no translation after the consent'))

@@ -4,6 +4,7 @@ import functools
 import json
 import re
 import time
+from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.actions.action_builder import ActionBuilder
 from selenium.webdriver.common.by import By
@@ -29,7 +30,8 @@ OPTIONS = 'moz-extension://0b0b0b0b-0000-4000-8000-000000000001/options.html'
 
 
 def wait(d, fn, timeout=10, msg=''):
-    return WebDriverWait(d, timeout, poll_frequency=0.05).until(lambda _: fn(), msg)
+    # stale: a render replaced the element between finding and reading it, so "not yet"
+    return WebDriverWait(d, timeout, 0.05, [StaleElementReferenceException]).until(lambda _: fn(), msg)
 
 
 def root(d):

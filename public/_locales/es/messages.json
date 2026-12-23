@@ -78,9 +78,6 @@
   "uiPrivacyPolicy": {
     "message": "Política de privacidad"
   },
-  "uiTryAll": {
-    "message": "Probar otros motores"
-  },
   "uiDictionary": {
     "message": "Diccionario"
   },
@@ -237,6 +234,15 @@
   },
   "optSaved": {
     "message": "Guardado"
+  },
+  "optNotSaved": {
+    "message": "No se ha guardado. Inténtalo de nuevo."
+  },
+  "optNotSavedYet": {
+    "message": "Aún no se ha guardado. Burbuja lo intenta cada pocos segundos; deja esta página abierta."
+  },
+  "optTooLong": {
+    "message": "No se ha guardado: la lista de sitios desactivados es demasiado larga. En el navegador caben unos 350; quita algunos."
   },
   "optPrivacy": {
     "message": "El texto seleccionado se envía solo a los motores activos, y solo cuando pides una traducción. Escuchar usa la voz de Google, o la del navegador si los dos motores de Google están desactivados. Sin telemetría."
