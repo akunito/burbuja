@@ -216,7 +216,7 @@ What leaves the device counts as collected, even though the developer receives n
 | Authentication information | **yes** | the optional DeepL API key is stored and sent to DeepL |
 | Personally identifiable information, health, financial, personal communications, location | no | never looked for; they could only be inside a text that the user selects, which is website content |
 | Web history | no | no address or title is stored or sent; the site's name is compared with the excluded list on the device |
-| User activity | no | clicks and keys are only used, on the page, to notice a selection and to move and close the bubble |
+| User activity | no | clicks and keys are only used, on the page, to notice a selection, to move and close the bubble and to know which frame the keyboard shortcut is meant for |
 
 ### If the DeepL key at rest is questioned
 

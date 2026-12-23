@@ -305,9 +305,10 @@ export default defineContentScript({
     };
 
     /** Where we have put icon, bubble or menu. */
-    const within = (e: PointerEvent) => {
+    const within = (e: PointerEvent, k = 1) => {
       const m = e.pointerType === 'touch' ? 12 : 1;  // a finger is taken for the control next to it
-      return view.at.some((b) => e.clientX >= b.left - m && e.clientX <= b.right + m && e.clientY >= b.top - m && e.clientY <= b.bottom + m);
+      const x = e.clientX * k, y = e.clientY * k;
+      return view.at.some((b) => x >= b.left - m && x <= b.right + m && y >= b.top - m && y <= b.bottom + m);
     };
 
     const actions: Actions = {
@@ -321,6 +322,8 @@ export default defineContentScript({
         if (!e.isTrusted) return false;
         if (!e.detail) return import.meta.env.BROWSER !== 'firefox' || (e.currentTarget === chosen && ui!.shadow.activeElement === chosen);  // the focus too: no focusout comes when the page moves the control
         if (within(e as PointerEvent)) return true;
+        // Chromium: the press of a screen reader or of voice control has detail 1 and a point, divided by the CSS zoom of <html> (measured in Chrome 140).
+        if (import.meta.env.BROWSER !== 'firefox' && within(e as PointerEvent, frame(ui!.shadowHost).k)) return true;
         paint();  // <html> got another transform or zoom since: the bubble goes to its place again
         return false;
       },
@@ -552,7 +555,8 @@ export default defineContentScript({
 
     /**
      * The shortcut. The background asks the top frame first: it translates its own selection, or answers with the frame that the user is
-     * in, which then gets the message alone. So never two texts for one key press, and not an old selection in the frame of a mail.
+     * in, which then gets the message alone. So never two texts for one key press, and not an old selection in the frame of a mail, unless
+     * the user is in a frame that our script cannot run in: then the last frame that told is taken for it.
      * By the focus, as far as it goes (it is in the address bar when the user has just been there, and the page can move it), and by
      * the last press or key: trusted events, told by messages that a page can neither send nor see.
      */
