@@ -45,7 +45,7 @@ Only the owner can do these: they need the account, money or a legal statement.
 |---|---|---|
 | Name | Burbuja, from `extName` in the package | [75 characters](https://developer.chrome.com/docs/extensions/reference/manifest/name) |
 | Summary | from `extDescription` in the package, below | [132 characters](https://developer.chrome.com/docs/extensions/reference/manifest/description), plain text |
-| Description | below, once per language | plain text; 16,000 characters *(not confirmed: none of the 89 store pages in Google's [index](https://developer.chrome.com/docs/webstore/llms.txt) gives a limit, 2026-12-23; the field in the dashboard will tell)*. The longest below has 2,626 |
+| Description | below, once per language | plain text; 16,000 characters *(not confirmed: none of the 89 store pages in Google's [index](https://developer.chrome.com/docs/webstore/llms.txt) gives a limit, 2026-12-23; the field in the dashboard will tell)*. The longest below has 2,704 |
 | Category | Tools (the one Simple Translate uses) | one |
 | Languages | English and Spanish; Polish is in the package too, so the dashboard will offer it: its [summary](#polski) comes from the package, for the description use the English text if it insists | [the `_locales` of the package](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) |
 | Homepage | https://github.com/akunito/burbuja | |
@@ -73,13 +73,13 @@ Select text and read its translation in a bubble. The text goes to Google, Bing 
 Burbuja translates the text you select, where you are reading it. A small bubble opens next to the text and closes with Esc or a click outside.
 
 WHAT IS SENT, AND TO WHOM
-When you ask for a translation, the text you selected and the two languages are sent to a translation engine: Google Translate™, Microsoft Bing or DeepL. If one fails, the text goes to the next one. When you press listen, the translation is sent to Google's text-to-speech, or read by your browser's own voices if you switch both Google engines off (some browser voices are online ones). Nothing is sent before you ask, and the first time the bubble explains this and waits until you agree. The address of the page is never sent. The developer receives nothing: there is no server, no account and no telemetry.
+When you ask for a translation, the text you selected and the two languages are sent to a translation engine: Google Translate™, Microsoft Bing or DeepL. If one fails, the text goes to the next one. When you press listen, the translation is sent to Google's text-to-speech. If that does not work, or you switch both Google engines off, your browser's own voices read it (some of them can be online ones). Nothing is sent before you ask, and the first time the bubble explains this and waits until you agree. The address of the page is never sent. The developer receives nothing: there is no server, no account and no telemetry.
 
 HOW TO USE
 - Select text on a web page and click the small icon that appears. Reload the tabs that were already open when you installed Burbuja.
 - Or press Alt+Shift+Y. You can change the shortcut in chrome://extensions/shortcuts
 - The source language is detected; change it, or the target language, in the bubble.
-- Swap translates the result back. Select a single word to also see its dictionary meanings.
+- Swap translates the result back. Select a single word to also see its dictionary meanings, from Google.
 - Listen to the translation or copy it with one click.
 - Drag the bubble by its top bar or its footer if it covers something.
 
@@ -90,7 +90,7 @@ OPTIONS
 Target language (your browser's by default) and a second language for text that is already in it; dark, light or system theme; icon or keyboard shortcut only; excluded sites; maximum selection length; dictionary on or off. The interface is in English, Spanish and Polish.
 
 WHY IT ASKS FOR ACCESS TO ALL SITES
-You can select text on any site, so Burbuja has to be there to show its icon. It reads the selection, not the rest of the page. Browser pages and the Chrome Web Store do not allow extensions.
+You can select text on any site, so Burbuja has to be there to show its icon. It takes only the text you select. Of the rest of the page it looks only at the layout, to place the bubble. Browser pages and the Chrome Web Store do not allow extensions.
 
 Privacy policy: https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md
 Open source (MPL-2.0): https://github.com/akunito/burbuja
@@ -112,13 +112,13 @@ Selecciona texto y lee su traducción en una burbuja. El texto va a Google, Bing
 Burbuja traduce el texto que seleccionas, donde lo estás leyendo. Se abre una pequeña burbuja junto al texto y se cierra con Esc o con un clic fuera.
 
 QUÉ SE ENVÍA Y A QUIÉN
-Cuando pides una traducción, el texto seleccionado y los dos idiomas se envían a un motor de traducción: Google Translate™, Microsoft Bing o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción se envía a la voz de Google, o la leen las voces de tu navegador si desactivas los dos motores de Google (algunas voces del navegador son en línea). No se envía nada antes de que lo pidas, y la primera vez la burbuja lo explica y espera a que aceptes. Nunca se envía la dirección de la página. El desarrollador no recibe nada: no hay servidor, ni cuenta, ni telemetría.
+Cuando pides una traducción, el texto seleccionado y los dos idiomas se envían a un motor de traducción: Google Translate™, Microsoft Bing o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción se envía a la voz de Google. Si no funciona, o desactivas los dos motores de Google, la leen las voces de tu navegador (algunas pueden ser en línea). No se envía nada antes de que lo pidas, y la primera vez la burbuja lo explica y espera a que aceptes. Nunca se envía la dirección de la página. El desarrollador no recibe nada: no hay servidor, ni cuenta, ni telemetría.
 
 CÓMO SE USA
 - Selecciona texto en una página web y pulsa el pequeño icono que aparece. Recarga las pestañas que ya estaban abiertas al instalar Burbuja.
 - O pulsa Alt+Mayús+Y. Puedes cambiar el atajo en chrome://extensions/shortcuts
 - El idioma de origen se detecta solo; puedes cambiarlo, o el de destino, en la burbuja.
-- Intercambiar traduce el resultado de vuelta. Selecciona una sola palabra para ver también sus acepciones de diccionario.
+- Intercambiar traduce el resultado de vuelta. Selecciona una sola palabra para ver también sus acepciones de diccionario, de Google.
 - Escucha la traducción o cópiala con un clic.
 - Arrastra la burbuja por la barra de arriba o por el pie si tapa algo.
 
@@ -129,7 +129,7 @@ OPCIONES
 Idioma de destino (por defecto el del navegador) y un segundo idioma para el texto que ya está en él; tema oscuro, claro o del sistema; icono o solo atajo de teclado; sitios excluidos; longitud máxima de la selección; diccionario sí o no. La interfaz está en inglés, español y polaco.
 
 POR QUÉ PIDE ACCESO A TODOS LOS SITIOS
-Puedes seleccionar texto en cualquier sitio, así que Burbuja tiene que estar ahí para mostrar su icono. Lee la selección, no el resto de la página. Las páginas del navegador y Chrome Web Store no permiten extensiones.
+Puedes seleccionar texto en cualquier sitio, así que Burbuja tiene que estar ahí para mostrar su icono. Toma solo el texto que seleccionas. Del resto de la página solo mira la disposición, para colocar la burbuja. Las páginas del navegador y Chrome Web Store no permiten extensiones.
 
 Política de privacidad: https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md#español
 Código abierto (MPL-2.0): https://github.com/akunito/burbuja
@@ -147,16 +147,16 @@ Zaznacz tekst i przeczytaj tłumaczenie w dymku. Tekst trafia do Google, Bing lu
 
 ## Images
 
-All in [`chrome-store/`](chrome-store/), made by `scripts/store-images`: the Chrome build in headless Brave on the made-up articles of `tests/e2e_chrome/store`. Run it again after a change in the bubble or the options, and look at every picture; the same tree and the same Brave give the same files.
+All in [`chrome-store/`](chrome-store/), but the icon, and made by `scripts/store-images`: the Chrome build in headless Brave on the made-up articles of `tests/e2e_chrome/store`. Run it again after a change in the bubble or the options, and look at every picture; the same tree and the same Brave give the same files.
 
 | Image | Exact size | File |
 |---|---|---|
-| Store icon | [128×128 PNG: artwork 96×96 and 16 transparent pixels on each side](https://developer.chrome.com/docs/webstore/images), to work on light and dark | `store-icon-128.png`, from `assets-src/icon.svg` |
+| Store icon | [128×128 PNG: artwork 96×96 and 16 transparent pixels on each side](https://developer.chrome.com/docs/webstore/images), to work on light and dark | `assets-src/store-icon-128.png`, from `assets-src/icon.svg` |
 | Screenshots | [1280×800 (or 640×400), 1 to 5, square corners, no padding](https://developer.chrome.com/docs/webstore/images) | `en-1-….png` to `en-5-….png`, and `es-…` for Spanish; 24-bit PNG without alpha |
 | Small promo tile | 440×280, PNG or JPEG, optional; items without it are listed after those that have it | `promo-small-440x280.png`: icon and bubble, no brand of others |
 | Marquee | 1400×560, optional | not needed |
 
-The icon in the package, `public/icon/128.png`, still fills the whole square; the [same page](https://developer.chrome.com/docs/webstore/images) asks for the 16 transparent pixels there too.
+The [same page](https://developer.chrome.com/docs/webstore/images) asks for that icon in the package too: the Chrome build has this very file as `icon/128-store.png` (`wxt.config.ts`). The smaller sizes, and all icons of the Firefox package, fill the whole square.
 
 [Screenshots can differ per language, the promo tile cannot](https://developer.chrome.com/docs/webstore/cws-dashboard-listing): choose the language at the top of the page and drop them in *Localized screenshots*. For Polish use the English ones. The promo tile is [reviewed on its own](https://developer.chrome.com/docs/webstore/images), within a week.
 
@@ -189,12 +189,12 @@ Keeps the user's settings (languages, engine order, theme, behaviour, excluded s
 ### Justification: host permissions
 
 ```text
-Content script on all sites and frames: the user can select text on any site, also inside embedded and about:blank frames, and the icon must appear next to the selection before the user has clicked anything of ours, so activeTab is not enough. The script reads only the current selection and the site's name (to skip the sites the user excluded), shows the icon and draws the bubble. It makes no network requests.
+Content script on all sites and frames: the user can select text on any site, also inside embedded and about:blank frames, and the icon must appear next to the selection before the user has clicked anything of ours, so activeTab is not enough. The script reads the current selection, the site's name (to skip the sites the user excluded) and the layout around the selection (scrollbars, an open dialog), shows the icon and draws the bubble. It makes no network requests.
 
-Hosts, used only by the service worker after the user asks for a translation or presses listen:
+Hosts, used only by the service worker after the user asks for a translation, presses listen or presses Test in the options:
 translate-pa.googleapis.com, translate.googleapis.com: Google Translate and its fallback.
 translate.google.com: text-to-speech when the user presses listen.
-edge.microsoft.com: Bing, the fallback when Google fails.
+edge.microsoft.com: Bing, when Google fails or the user chooses it.
 api-free.deepl.com, api.deepl.com: DeepL, only with the user's own API key (free and paid plans have different hosts).
 ```
 
@@ -216,7 +216,7 @@ What leaves the device counts as collected, even though the developer receives n
 | Authentication information | **yes** | the optional DeepL API key is stored and sent to DeepL |
 | Personally identifiable information, health, financial, personal communications, location | no | never looked for; they could only be inside a text that the user selects, which is website content |
 | Web history | no | no address or title is stored or sent; the site's name is compared with the excluded list on the device |
-| User activity | no | clicks and keys are only used, on the page, to notice a selection |
+| User activity | no | clicks and keys are only used, on the page, to notice a selection and to move and close the bubble |
 
 Tick the three certifications: the data is not sold, not used for anything unrelated to the single purpose, not used for creditworthiness or lending. All three are true.
 
@@ -225,7 +225,7 @@ Tick the three certifications: the data is not sold, not used for anything unrel
 ```text
 No account is needed.
 1. Install, then open or reload a page with foreign text, for example https://pl.wikipedia.org/wiki/Krak%C3%B3w (tabs that were already open need a reload).
-2. Select a sentence with the mouse. A small icon appears next to it for 4 seconds. Click it, or press Alt+Shift+Y. The first time, the bubble shows what is sent and to whom, and sends nothing until you press "Agree and translate"; then it shows the translation. To see the notice again, remove and install the extension.
+2. Select a sentence with the mouse. A small icon appears next to it for 4 seconds. Click it, or press Alt+Shift+Y. The first time, the bubble shows what is sent and to whom, and sends nothing until you press "Agree and translate"; then it shows the translation. A click in the first half second after the notice appears is ignored; on a page that covers or fades the bubble, the button opens the same notice in the options page. To see the notice again, remove and install the extension.
 3. In the bubble: change a language, swap, the engine button (translates again with another engine), listen, copy, drag by the top bar. Esc closes it.
 4. The gear opens the options: enable, order and test the engines. If one engine does not answer from your network, the next one does; the button in the bubble names it.
 5. DeepL is optional and needs an API key. Test key: <add it only in the dashboard and revoke it after the review>

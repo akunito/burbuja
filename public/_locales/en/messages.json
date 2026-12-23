@@ -245,6 +245,6 @@
     "message": "Not saved: the list of disabled sites is too long. The browser has room for about 350; remove some."
   },
   "optPrivacy": {
-    "message": "Selected text goes only to the engines enabled above, and only when you ask for a translation. Listen uses Google's voice, or your browser's if both Google engines are off. No telemetry."
+    "message": "Selected text goes only to the engines enabled above, and only when you ask for a translation. Listen uses Google's voice, or your browser's if that fails or both Google engines are off. No telemetry."
   }
 }

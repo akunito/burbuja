@@ -1,6 +1,6 @@
 # Burbuja
 
-Selection-translation bubble for Firefox/Zen: WXT + TypeScript + Preact, Firefox MV2 build plus a Chrome MV3 build. Plane project BUR. Plan and measured endpoint facts: `docs/plans/implementation.md`. Public repo: no personal data in code, fixtures or commit messages.
+Selection-translation bubble for Firefox/Zen and Chrome/Brave: WXT + TypeScript + Preact, Firefox MV2 and Chrome MV3 build. Plane project BUR. Plan and measured endpoint facts: `docs/plans/implementation.md`. Public repo: no personal data in code, fixtures or commit messages.
 
 ## Gate
 
@@ -31,4 +31,6 @@ The real surface is the built add-on in Zen. `./scripts/e2e [case…]` installs 
 
 ## Release
 
-0.2.0 is the first version prepared as a listed AMO add-on, without `update_url` (0.1.0 was signed unlisted). `scripts/release` (`--dry-run` first) submits; whole procedure and listing texts in `docs/amo-listing.md`, what is sent in `docs/amo-metadata.json`. Per version: bump `package.json` + lock, `release_notes` and `approval_notes` (both start with "Burbuja X.Y.Z", the gate checks it), tag `vX.Y.Z`. A new host or data type goes into the manifest, `docs/privacy-policy.md` (EN + ES) and the listing together. `.github/workflows/release.yml` does the same when a `v*` tag is pushed (Actions run since 2026-12-12): pushing the tag IS the submission, so ask the owner before pushing it. Distributed only for Firefox and Zen; the Chrome build stays in the gate but is not published.
+0.2.0 is the first version prepared as a listed AMO add-on, without `update_url` (0.1.0 was signed unlisted). `scripts/release` (`--dry-run` first) submits; whole procedure and listing texts in `docs/amo-listing.md`, what is sent in `docs/amo-metadata.json`. Per version: bump `package.json` + lock, `release_notes` and `approval_notes` (both start with "Burbuja X.Y.Z", the gate checks it), tag `vX.Y.Z`. A new host or data type goes into the manifest, `docs/privacy-policy.md` (EN + ES) and the listing together. `.github/workflows/release.yml` does the same when a `v*` tag is pushed (Actions run since 2026-12-12): pushing the tag IS the submission, so ask the owner before pushing it.
+
+Chrome Web Store: same version and commit, listing texts and procedure in `docs/chrome-listing.md`. `scripts/release-chrome --dry-run` makes and checks the zip; the upload is by hand. Nothing published there yet. After a change in the look of the bubble or the options run `scripts/store-images` and look at every picture.

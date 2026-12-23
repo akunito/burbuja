@@ -1,7 +1,7 @@
 <h1 align="center">Burbuja</h1>
 
 <p align="center">
-  Translate selected text in a bubble, in <b>Firefox</b> and <b>Zen</b>.<br>
+  Translate selected text in a bubble, in <b>Firefox</b> and <b>Zen</b>, and in <b>Chrome</b> and <b>Brave</b> if you build it.<br>
   Select text on any page, click the small icon, read the translation. Dark by default, no account, no telemetry.
 </p>
 
@@ -33,16 +33,18 @@ Licence: **MPL-2.0**, the same as the projects the engine code comes from.
 **[⬇ Latest release](https://github.com/akunito/burbuja/releases/latest)**
 
 - **Firefox / Zen**: `burbuja-<version>.xpi`, signed by Mozilla (AMO, unlisted). This is the one to install.
+- **Chrome / Brave**: not in the Chrome Web Store yet. Until then, [build it](#building-from-source).
 
 ## Features
 
-- **Translate a selection** — select text, click the small icon that appears next to it, and the bubble shows the translation. Or skip the icon and use <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>.
+- **Translate a selection** — select text, click the small icon that appears next to it, and the bubble shows the translation. Or skip the icon and use <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> in Chrome and Brave).
 - **Source language detected** ("Polish (detected)") and changeable in the bubble if the guess is wrong; the text is translated again at once.
 - **Target language** — your browser's language by default, changeable in the bubble or in the options. A **second language** takes over when the text is already in your target language (English by default).
 - **Swap** — one click turns it around and translates the result back.
 - **Engines with automatic fallback** — Google → Google (alt) → Bing → DeepL. If one fails the next one answers; the chip at the bottom says which one did, and its menu re-runs the text with another engine.
-- **Dictionary for single words** — select one word and you also get its meanings by part of speech.
-- **Listen** (Google text-to-speech, or your browser's own voices if you switch both Google engines off) and **copy** the translation.
+- **Dictionary for single words** — select one word and you also get its meanings by part of speech (from Google).
+- **Movable** — drag the bubble if it covers something. It stays on top of the page, also in the page's dialogs, popovers and fullscreen.
+- **Listen** (Google text-to-speech, or your browser's own voices if that fails or you switch both Google engines off) and **copy** the translation.
 - **Dark, light or system theme**; the page's own styles never leak into the bubble.
 - **Excluded sites**, a maximum selection length, and selections inside text fields ignored by default.
 - **Interface in English, Spanish and Polish**, following the browser.
@@ -50,6 +52,7 @@ Licence: **MPL-2.0**, the same as the projects the engine code comes from.
 ## Requirements
 
 - **Firefox 140 or newer** on a computer, or **Zen** (current versions are fine). Not for Firefox for Android.
+- Or **Chrome 140 or newer**, or **Brave** on that version of Chromium or newer. The test suite runs in Brave.
 - An internet connection: the translation itself is done by Google, Bing or DeepL.
 
 ## Installation
@@ -70,7 +73,7 @@ Updates arrive by themselves, like for any other add-on. Version 0.1.0 checks `u
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/icon.png" alt="A selected paragraph with the small Burbuja icon right under the end of the selection"><br><sub><b>Select</b> — the small icon appears next to the selection; click it</sub></td>
+    <td width="50%"><img src="docs/screenshots/icon.png" alt="A selected paragraph with the small Burbuja icon where the mouse button was released"><br><sub><b>Select</b> — the small icon appears next to the selection; click it</sub></td>
     <td width="50%"><img src="docs/screenshots/dictionary.png" alt="One Spanish word selected; the bubble shows journey and the dictionary line noun: trip, travel, journey, tour, voyage, ride"><br><sub><b>One word</b> — the translation plus its dictionary entries</sub></td>
   </tr>
   <tr>
@@ -82,7 +85,7 @@ Updates arrive by themselves, like for any other add-on. Version 0.1.0 checks `u
 | | |
 |---|---|
 | select text, click the icon | open the bubble |
-| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | translate the selection without the icon (change it in *about:addons* → gear menu → *Manage Extension Shortcuts*) |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | translate the selection without the icon (change it in *about:addons* → gear menu → *Manage Extension Shortcuts*). In Chrome and Brave: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd>, changed in *chrome://extensions/shortcuts* |
 | source / target menus | change the detected language or the target; the text is translated again |
 | ⇄ | swap the languages and translate the result back |
 | engine chip (*Google ▾*) | which engine answered; its menu re-runs the text with another one |
@@ -105,35 +108,35 @@ The Google and Bing endpoints are free and unofficial: they can change without n
 
 ## Options
 
-*about:addons* → Burbuja → *Options* (Preferences), or the ⚙ button in the bubble. Every change saves itself, except the DeepL key, which has a *Save* button.
+*about:addons* → Burbuja → *Options* (Preferences), in Chrome and Brave *chrome://extensions* → Burbuja → *Details* → *Extension options*, or the ⚙ button in the bubble. Every change saves itself, except the DeepL key, which has a *Save* button.
 
 <p align="center">
   <img src="docs/screenshots/options.png" width="560" alt="The options page: languages, engines with order and test buttons, DeepL key, theme and behaviour">
 </p>
 
 - **Languages** — *Translate into* (default: the browser's language) and *When the text is already in that language, translate into* (default: English; *Off* to disable).
-- **Engines** — enable, order and test each engine; the **DeepL API key** is stored only on this device (`storage.local`, never synced). When you save one, the browser asks whether Burbuja may send it to DeepL; without that permission DeepL is skipped.
+- **Engines** — enable, order and test each engine; the **DeepL API key** is stored only on this device (`storage.local`, never synced). When you save one, Firefox and Zen ask whether Burbuja may send it to DeepL; without that permission DeepL is skipped.
 - **Appearance** — theme: dark (default), light or system.
-- **Behaviour** — when text is selected: show the small icon, or nothing and translate only with the shortcut; maximum characters per selection (5000); ignore selections inside text fields; show dictionary entries for single words; sites where Burbuja is disabled (one per line).
+- **Behaviour** — when text is selected: show the small icon, or nothing and translate only with the shortcut; maximum characters per selection (5000); ignore selections inside text fields; show dictionary entries for single words; sites where Burbuja is disabled (one per line; each one covers its subdomains too).
 
 ## Privacy
 
-The developer of Burbuja receives **nothing**: no statistics, no analytics, no account, no server of its own. The translation services do receive the text you translate, which is why the browser's install prompt lists *website content*. Full text, in English and Spanish: [privacy policy](docs/privacy-policy.md).
+The developer of Burbuja receives **nothing**: no statistics, no analytics, no account, no server of its own. The translation services do receive the text you translate, which is why the install prompt of Firefox and Zen lists *website content*. Chrome and Brave do not say it at install, so there the bubble does, the first time you ask for a translation, and sends nothing until you agree. Full text, in English and Spanish: [privacy policy](docs/privacy-policy.md).
 
 The text you select is sent only to the translation engines you have enabled, and only when you ask for a translation:
 
 - **translate-pa.googleapis.com**, **translate.googleapis.com** — Google Translate (and **translate.google.com** for text-to-speech when you press listen; not used if both Google engines are off).
 - **edge.microsoft.com** — the Bing fallback.
-- **api-free.deepl.com** / **api.deepl.com** — only if you saved a DeepL key and allowed sending it.
+- **api-free.deepl.com** / **api.deepl.com** — only if you saved a DeepL key (and, in Firefox and Zen, allowed sending it).
 
-Settings are in the browser's sync storage, so Firefox Sync copies them to your other devices if you use it for add-ons; the DeepL key never leaves this device except to DeepL.
+Settings are in the browser's sync storage, so Firefox Sync or Chrome sync copies them to your other devices if you use it for add-ons; the DeepL key never leaves this device except to DeepL.
 
 Those services have their own privacy policies. Do not translate text you would not paste into Google Translate yourself; add sites where you never want the icon to *excluded sites*.
 
 ## FAQ
 
 **The icon does not appear.**
-Check that the site is not in *excluded sites* and that *When text is selected* is set to *Show a small icon*. Selections inside text fields are ignored by default. Browser pages (about:, the add-ons store, `file://` pages in Zen) do not allow extensions to run.
+Check that the site is not in *excluded sites* and that *When text is selected* is set to *Show a small icon*. Selections inside text fields are ignored by default. Browser pages (about:, chrome://, the add-on stores, `file://` pages in Zen) do not allow extensions to run. In Chrome and Brave, reload the tabs that were already open when you installed Burbuja.
 
 **The chip says Bing instead of Google.**
 Google did not answer (blocked network, rate limit, endpoint changed), so the next engine did. Nothing to do; if it keeps happening, *Options → Engines → Test* shows which engines work from your connection.
@@ -160,6 +163,8 @@ Nothing runs on the host: every npm command goes through a throwaway Node 24.14.
 
 Load the Firefox build temporarily from `about:debugging` → This Firefox → Load Temporary Add-on → `.output/firefox-mv2/manifest.json`. Do this in a separate test profile, not in the profile where the signed build is installed: a temporary copy with the same id hides the installed one, and if the browser then ends without a clean shutdown the installed copy stays hidden and disabled (measured on Zen 1.22.1b; fix in the FAQ).
 
+For Chrome and Brave: `chrome://extensions` → *Developer mode* → *Load unpacked* → the folder `.output/chrome-mv3`. A copy loaded like this does not update itself.
+
 ### Tests
 
 ```bash
@@ -174,8 +179,11 @@ E2E_ENGINES=record ./scripts/e2e   # live, and rewrites tests/e2e/fixtures/engin
 E2E_BLOCK_GOOGLE=1 ./scripts/e2e   # Google unreachable → fallback must answer
 E2E_ENGINES=live ./scripts/e2e screenshots   # regenerates docs/screenshots/ (not part of the suite)
 ./scripts/e2e-chrome         # the same cases and the Chrome-only ones in the host's Brave (headless, throwaway profile)
+./scripts/sites              # by hand: ~30 public pages in Zen and Brave, one load each; a red line may be the site
+./scripts/store-images       # regenerates docs/chrome-store/ and the store icon (Brave, recorded engine replies)
 ./scripts/e2e migration      # the signed 0.1.0 updates to this version and then follows addons.mozilla.org, settings kept
 scripts/release --dry-run    # everything of an addons.mozilla.org submission but the upload (docs/amo-listing.md)
+scripts/release-chrome --dry-run   # makes the Chrome Web Store package, checks it and loads it in Brave (docs/chrome-listing.md)
 ```
 
 ### AMO reviewers
@@ -204,8 +212,8 @@ Repository layout:
 | `entrypoints/options/` | the options page |
 | `src/engines/` | Google, Bing and DeepL adapters and the fallback chain |
 | `public/_locales/` | interface strings (en, es, pl) |
-| `tests/` | unit tests, live smoke canary, Zen e2e (`tests/e2e`) |
-| `scripts/` | docker wrappers for npm/npx, the e2e runner, the gate and the release |
+| `tests/` | unit tests, live smoke canary, e2e in Zen (`tests/e2e`) and Brave (`tests/e2e_chrome`), real pages (`tests/sites`) |
+| `scripts/` | docker wrappers for npm/npx, the e2e runners, the gate, the store images and the releases |
 
 Issues and pull requests are welcome here. Fixes to the free Google or Bing endpoints are worth sending upstream too, to [Simple Translate](https://github.com/sienori/simple-translate) and [TWP](https://github.com/FilipePS/Traduzir-paginas-web).
 

@@ -1,6 +1,6 @@
 # Burbuja privacy policy
 
-[English](#english) · [Español](#español). Applies to Burbuja 0.2.0 and later, for Firefox and Zen and for Chrome and Brave. Last change: 2026-12-23.
+[English](#english) · [Español](#español). Applies to Burbuja 0.2.0 and later for Firefox and Zen, and 0.3.0 and later for Chrome and Brave. Last change: 2026-12-23.
 
 ## English
 
@@ -8,7 +8,7 @@ Burbuja translates the text you select. To do that it sends the text to a transl
 
 **What is sent, and when**
 
-Nothing is sent while you browse or when you select text. A request leaves your browser only when you click the Burbuja icon next to a selection, press the keyboard shortcut, change a language, the direction or the engine in the bubble, retry, press listen, or press *Test* in the options. To show the icon, Burbuja checks on your device whether text is selected and whether the site is on your list of excluded sites.
+Nothing is sent while you browse or when you select text. A request leaves your browser only when you click the Burbuja icon next to a selection, press the keyboard shortcut, change a language, the direction or the engine in the bubble, retry, press listen, or press *Test* in the options. To show the icon and the bubble in their place, Burbuja checks on your device whether text is selected, where on the page it is, and whether the site is on your list of excluded sites.
 
 In Chrome and Brave, the first time you ask for a translation the bubble first shows a notice that says where the text goes. None of your text is sent until you press *Agree and translate* there; *Not now* closes the bubble and sends nothing. Where the page covers or changes the bubble, *Agree and translate* opens the same notice in Burbuja's settings page, and your answer there counts. In Firefox and Zen the browser itself tells you when you install Burbuja that it shares website content, so there is no second notice.
 
@@ -50,7 +50,7 @@ Burbuja traduce el texto que seleccionas. Para eso envía el texto a un servicio
 
 **Qué se envía y cuándo**
 
-No se envía nada mientras navegas ni al seleccionar texto. Solo sale una petición de tu navegador cuando pulsas el icono de Burbuja junto a la selección, usas el atajo de teclado, cambias un idioma, el sentido o el motor en la burbuja, reintentas, pulsas escuchar o pulsas *Probar* en las opciones. Para mostrar el icono, Burbuja comprueba en tu dispositivo si hay texto seleccionado y si el sitio está en tu lista de sitios excluidos.
+No se envía nada mientras navegas ni al seleccionar texto. Solo sale una petición de tu navegador cuando pulsas el icono de Burbuja junto a la selección, usas el atajo de teclado, cambias un idioma, el sentido o el motor en la burbuja, reintentas, pulsas escuchar o pulsas *Probar* en las opciones. Para mostrar el icono y la burbuja en su sitio, Burbuja comprueba en tu dispositivo si hay texto seleccionado, en qué parte de la página está y si el sitio está en tu lista de sitios excluidos.
 
 En Chrome y Brave, la primera vez que pides una traducción la burbuja muestra antes un aviso que dice adónde va el texto. No se envía ningún texto tuyo hasta que pulsas ahí *Aceptar y traducir*; *Ahora no* cierra la burbuja y no envía nada. Donde la página tapa o altera la burbuja, *Aceptar y traducir* abre el mismo aviso en la página de ajustes de Burbuja, y cuenta lo que respondas allí. En Firefox y Zen es el propio navegador el que te dice, al instalar Burbuja, que comparte contenido de sitios web, así que no hay un segundo aviso.
 

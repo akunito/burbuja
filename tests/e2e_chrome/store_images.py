@@ -94,10 +94,10 @@ def screenshots(d, lang):
     wait(d, lambda: q(d, '[data-testid=dict]'), msg='no dictionary')
     shoot(d, f'{lang}-2-dictionary')
 
-    # on this bubble: over a translation of one line the panel cuts the first engine off the menu
+    # on this bubble: high enough for the whole menu, which over a translation of one line covers the language bar
     q(d, '[data-testid=engine]').click()
     menu = wait(d, lambda: q(d, '.menu'))
-    assert zen.rect(d, menu)[1] > zen.rect(d, q(d, '[data-testid=panel]'))[1], 'the panel cuts the engine menu'
+    assert zen.rect(d, menu)[1] > zen.rect(d, q(d, '[data-testid=panel]'))[1], 'the engine menu is higher than the bubble'
     shoot(d, f'{lang}-3-engines')
 
     theme(d, 'light')

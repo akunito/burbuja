@@ -245,6 +245,6 @@
     "message": "No se ha guardado: la lista de sitios desactivados es demasiado larga. En el navegador caben unos 350; quita algunos."
   },
   "optPrivacy": {
-    "message": "El texto seleccionado se envía solo a los motores activos, y solo cuando pides una traducción. Escuchar usa la voz de Google, o la del navegador si los dos motores de Google están desactivados. Sin telemetría."
+    "message": "El texto seleccionado se envía solo a los motores activos, y solo cuando pides una traducción. Escuchar usa la voz de Google, o la del navegador si esa falla o si los dos motores de Google están desactivados. Sin telemetría."
   }
 }

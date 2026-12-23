@@ -13,7 +13,7 @@ const text = (f) => readFileSync(f, 'utf8');
 const files = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name))).sort();
 
 // Everything a build makes today. A list of what may ship, not of what may not: a new kind of file has to be added here.
-const SHIPS = [/^manifest\.json$/, /^background\.js$/, /^options\.html$/, /^content-scripts\/content\.js$/, /^chunks\/[\w-]+\.js$/, /^assets\/[\w-]+\.css$/, /^icon\/\d+\.png$/, /^_locales\/\w+\/messages\.json$/];
+const SHIPS = [/^manifest\.json$/, /^background\.js$/, /^options\.html$/, /^content-scripts\/content\.js$/, /^chunks\/[\w-]+\.js$/, /^assets\/[\w-]+\.css$/, /^icon\/(\d+|128-store)\.png$/, /^_locales\/\w+\/messages\.json$/];
 const NAME = 75; // developer.chrome.com/docs/extensions/reference/manifest/name, read 2026-12-23. The summary's 132 is in summaries().
 
 /** Files that the manifest and the package's own pages name. */
@@ -111,7 +111,7 @@ function selfTest(good, tmp) {
     ['summary not in the listing', message('pl', 'extDescription', 'Inny tekst.'), /does not quote extDescription of pl/],
     ['name fixed in the manifest', setKey('name', 'Burbuja'), /name is not __MSG_extName__/],
     ['file of the manifest missing', drop('content-scripts/content.js'), /content-scripts\/content\.js is named/],
-    ['icon missing', drop('icon/128.png'), /icon\/128\.png is named/],
+    ['icon missing', drop('icon/128-store.png'), /icon\/128-store\.png is named/],
     ['file of the options page missing', (d) => rmSync(join(d, files(d).find((f) => f.startsWith('chunks/')))), /chunks\/.* is named/],
     ['language missing', drop('_locales/es/messages.json'), /_locales\/es is not in the package/],
     ['source file', add('content.tsx', 'x'), /content\.tsx is in the package/],

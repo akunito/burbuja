@@ -76,8 +76,9 @@ Burbuja translates what you select, where you are reading it. A small bubble ope
 
 - Select text on any page and click the small icon that appears, or press Alt+Shift+T.
 - The source language is detected; change it, or the target language, in the bubble.
-- Swap translates the result back. Select a single word to also see its dictionary meanings.
+- Swap translates the result back. Select a single word to also see its dictionary meanings, from Google.
 - Listen to the translation or copy it with one click.
+- Drag the bubble by its top bar or its footer if it covers something.
 
 **Engines and fallback**
 
@@ -89,7 +90,7 @@ Target language (your browser's language by default) and a second language for t
 
 **What is sent, and to whom**
 
-When you ask for a translation, the selected text and the two languages go to the engine that translates it: Google, Microsoft (Bing) or DeepL. If one fails, the text goes to the next one. When you press listen, the translation goes to Google's text-to-speech, or is read by your browser's own voices if you switch both Google engines off. Nothing is sent before you ask, and the page's address is never sent. If you save a DeepL key, Firefox asks for your permission and the key goes only to DeepL. The developer receives nothing: Burbuja has no server, no account and no telemetry.
+When you ask for a translation, the selected text and the two languages go to the engine that translates it: Google, Microsoft (Bing) or DeepL. If one fails, the text goes to the next one. When you press listen, the translation goes to Google's text-to-speech. If that does not work, or you switch both Google engines off, your browser's own voices read it (some of them can be online ones). Nothing is sent before you ask, and the page's address is never sent. If you save a DeepL key, Firefox asks for your permission and the key goes only to DeepL. The developer receives nothing: Burbuja has no server, no account and no telemetry.
 
 [Privacy policy](https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md)
 
@@ -119,8 +120,9 @@ Burbuja traduce lo que seleccionas, donde lo estás leyendo. Se abre una pequeñ
 
 - Selecciona texto en cualquier página y pulsa el pequeño icono que aparece, o pulsa Alt+Mayús+T.
 - El idioma de origen se detecta solo; puedes cambiarlo, o el de destino, en la burbuja.
-- Intercambiar traduce el resultado de vuelta. Selecciona una sola palabra para ver también sus acepciones de diccionario.
+- Intercambiar traduce el resultado de vuelta. Selecciona una sola palabra para ver también sus acepciones de diccionario, de Google.
 - Escucha la traducción o cópiala con un clic.
+- Arrastra la burbuja por la barra de arriba o por el pie si tapa algo.
 
 **Motores y respaldo**
 
@@ -132,7 +134,7 @@ Idioma de destino (por defecto el del navegador) y un segundo idioma para el tex
 
 **Qué se envía y a quién**
 
-Cuando pides una traducción, el texto seleccionado y los dos idiomas van al motor que lo traduce: Google, Microsoft (Bing) o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción va a la voz de Google, o la lee la voz de tu navegador si desactivas los dos motores de Google. No se envía nada antes de que lo pidas, y nunca se envía la dirección de la página. Si guardas una clave de DeepL, Firefox te pide permiso y la clave va solo a DeepL. El desarrollador no recibe nada: Burbuja no tiene servidor, ni cuenta, ni telemetría.
+Cuando pides una traducción, el texto seleccionado y los dos idiomas van al motor que lo traduce: Google, Microsoft (Bing) o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción va a la voz de Google. Si no funciona, o desactivas los dos motores de Google, la leen las voces de tu navegador (algunas pueden ser en línea). No se envía nada antes de que lo pidas, y nunca se envía la dirección de la página. Si guardas una clave de DeepL, Firefox te pide permiso y la clave va solo a DeepL. El desarrollador no recibe nada: Burbuja no tiene servidor, ni cuenta, ni telemetría.
 
 [Política de privacidad](https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md#español)
 
@@ -153,20 +155,27 @@ Las mismas cinco y en el mismo orden. Textos:
 Update the version in the first line for every submission.
 
 ````text
-Burbuja 0.2.0, first listed version. 0.1.0 (same id) was self-distributed; update_url is gone; after this version is approved, the old update manifest will offer the AMO file to those installs.
+Burbuja 0.3.0, update of 0.2.0. Same permissions, hosts and data types.
+
+CHANGED SINCE 0.2.0
+- Network: text-to-speech asks with client=gtx, before client=dict-chrome-ex; same host and data. Nothing is sent while the settings cannot be read.
+- Bubble: can be dragged. In an open dialog, popover or fullscreen element of the page our host element is placed inside it, as a popover, while icon or bubble are shown. Its name is random in part. Pointer and key events made by page scripts are ignored.
+- Excluded sites also cover their about:blank and srcdoc frames.
+- Options: one storage.sync write at a time; refused ones are retried.
+- The sources also build a Chrome version; its data notice is not in this package.
 
 TEST (no account needed)
 1. Open any page with foreign text, for example https://pl.wikipedia.org/wiki/Krak%C3%B3w
 2. Select a sentence with the mouse: a small icon appears next to it. Click it: the bubble shows the translation. Alt+Shift+T does the same.
-3. In the bubble: change a language, swap, the engine chip (re-runs with another engine), listen, copy. Esc closes it.
-4. Options: enable, order and test the engines. DeepL is optional and needs a DeepL API key: the test key is at the end of these notes in the Developer Hub (it is not in the public sources). Paste it in the options, press Save and allow it.
+3. In the bubble: change a language, swap, the engine chip, listen, copy, drag by the top bar. Esc closes it.
+4. Options: enable, order and test the engines. DeepL is optional and needs an API key: a test key is at the end of these notes in the Developer Hub (not in the public sources). Paste it, press Save and allow it.
 
 NETWORK (all in src/engines/ and src/tts.ts, only after a click or the shortcut)
 - translate-pa.googleapis.com, translate.googleapis.com: Google Translate
 - edge.microsoft.com/translate: Bing
 - api-free.deepl.com, api.deepl.com: only with the user's key
 - translate.google.com/translate_tts: when the user presses listen, unless both Google engines are off
-The Google and Bing endpoints are the public ones their own web and browser clients use, not a contracted API. The key in src/engines/google.ts is Google's public web-client key, not a secret of ours. Replies are parsed as JSON or decoded as audio; no remote code is loaded.
+The Google and Bing endpoints are the ones their own web and browser clients use, not a contracted API. The key in src/engines/google.ts is Google's public web-client key. Replies are parsed as JSON or decoded as audio; no remote code.
 
 DATA CONSENT
 Required websiteContent: the selected text. Optional authenticationInfo: the DeepL key, requested with permissions.request() when the user saves one; without it DeepL is skipped (src/settings.ts, entrypoints/background.ts). No page URL, cookies or identifiers are sent.
@@ -175,10 +184,10 @@ WHY <all_urls>
 The user can select text on any site and in any frame. The content script only watches for selections, shows the icon and draws the bubble in a closed shadow root. It sends nothing by itself.
 
 BUILD
-Bundled and minified by WXT (Vite). Your default environment builds it: Node 24.14.0, npm 11.9.0. From the source archive:
+Bundled and minified by WXT (Vite). Default environment (Node 24.14.0, npm 11.9.0), from the source archive:
 npm ci
 npx wxt build -b firefox
-The result, .output/firefox-mv2, is byte for byte the submitted package. We checked this on x86-64, not on ARM64. Docker variant in README.md, "AMO reviewers".
+The result, .output/firefox-mv2, is byte for byte the submitted package. Checked on x86-64, not on ARM64. Docker variant in README.md, "AMO reviewers".
 
 LINTER WARNINGS
 - innerHTML (2): Preact's own dangerouslySetInnerHTML code; Burbuja never uses that prop.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes docs/chrome-store/: the pictures of the Chrome Web Store page. The Chrome build in the host's headless Brave on the
+# Makes docs/chrome-store/, the pictures of the Chrome Web Store page, and its icon in assets-src/. The Chrome build in the host's headless Brave on the
 # made-up articles of tests/e2e_chrome/store, with recorded engine replies; the browser part is scripts/e2e-chrome.
 set -euo pipefail
 unset $(git rev-parse --local-env-vars 2>/dev/null)  # under a git hook GIT_DIR & co. point at the real repo
@@ -8,4 +8,5 @@ docker build -q -t burbuja-e2e tests/e2e >/dev/null
 docker build -q -t burbuja-store tests/e2e_chrome/store >/dev/null
 E2E_ENGINES=replay E2E_BLOCK_GOOGLE=0 E2E_IMAGE=burbuja-store E2E_MODULE=tests.e2e_chrome.store_images ./scripts/e2e-chrome
 mkdir -p docs/chrome-store
-cp .output/e2e-chrome/store/*.png docs/chrome-store/
+cp .output/e2e-chrome/store/{en,es,promo}-*.png docs/chrome-store/
+cp .output/e2e-chrome/store/store-icon-128.png assets-src/  # the Chrome package has it too (wxt.config.ts)

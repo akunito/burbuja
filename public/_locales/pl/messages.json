@@ -245,6 +245,6 @@
     "message": "Nie zapisano: lista wyłączonych stron jest za długa. W przeglądarce mieści się ich około 350; usuń kilka."
   },
   "optPrivacy": {
-    "message": "Zaznaczony tekst trafia tylko do włączonych silników i tylko wtedy, gdy prosisz o tłumaczenie. Odsłuch używa głosu Google albo głosu przeglądarki, gdy oba silniki Google są wyłączone. Bez telemetrii."
+    "message": "Zaznaczony tekst trafia tylko do włączonych silników i tylko wtedy, gdy prosisz o tłumaczenie. Odsłuch używa głosu Google albo głosu przeglądarki, gdy ten zawiedzie lub oba silniki Google są wyłączone. Bez telemetrii."
   }
 }
