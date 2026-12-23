@@ -2,11 +2,12 @@
 // Zips the package and its sources, rebuilds from the sources archive alone and compares, runs the repo rules, uploads.
 // --dry-run: everything but the upload; needs no credentials.
 // Credentials: WEB_EXT_API_KEY and WEB_EXT_API_SECRET from the environment, handed only to web-ext, never as arguments.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { submit } from './ci/submit.mjs';
 
 const args = process.argv.slice(2);
 // `npm run release --dry-run` (no `--`): npm keeps the flag for itself and says so only here. Without this it would upload.
@@ -71,8 +72,13 @@ const cmd = ['sign', '--channel', 'listed', '--source-dir', DIR, '--amo-metadata
 if (dry) {
   console.log(`release: dry run, nothing uploaded. Would run: web-ext ${cmd.join(' ')}`);
 } else {
-  if (spawnSync('node_modules/.bin/web-ext', cmd, { stdio: 'inherit', env: { ...process.env, ...creds } }).status !== 0) {
-    fail('web-ext failed. If it says "Approval: timeout exceeded", the version IS submitted and waits for a reviewer: do not submit again, see docs/amo-listing.md.');
+  const end = await submit('node_modules/.bin/web-ext', cmd, { ...process.env, ...creds });
+  if (end === 'failed') fail('web-ext failed, see docs/amo-listing.md, "If something goes wrong".');
+  if (end === 'pending') {
+    // not a failure: release.yml leaves out the steps that need the signed file
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'pending=true\n');
+    console.log(`release: ${version} IS submitted and waits for a reviewer. Do not submit it again; next: docs/amo-listing.md, "After the approval".`);
+    process.exit(0);
   }
   const xpi = readdirSync('web-ext-artifacts').filter((f) => f.endsWith('.xpi') && f.includes(version))[0];
   if (xpi) renameSync(`web-ext-artifacts/${xpi}`, `web-ext-artifacts/burbuja-${version}.xpi`);

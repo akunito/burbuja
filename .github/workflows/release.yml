@@ -22,20 +22,25 @@ jobs:
         run: npm run smoke
       - name: typecheck, unit tests, builds, repo rules
         run: npm run gate
-      - name: submit to AMO (listed) and wait for the signed file
+      # green also when AMO has it and a person still has to approve it: then the rest is done by hand (docs/amo-listing.md)
+      - name: submit to AMO (listed) and wait 15 minutes for the signed file
+        id: amo
         env:
           WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
           WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
         run: npm run release
       - uses: softprops/action-gh-release@v3
+        if: steps.amo.outputs.pending != 'true'
         with:
           files: web-ext-artifacts/*.xpi
           generate_release_notes: true
       - uses: actions/checkout@v7
+        if: steps.amo.outputs.pending != 'true'
         with:
           ref: gh-pages
           path: gh-pages
       - name: hand 0.1.0 installs over to AMO (updates.json, once)
+        if: steps.amo.outputs.pending != 'true'
         run: |
           # an AMO entry is enough for ever; replacing a disabled one is a manual step (docs/amo-listing.md)
           if grep -q 'https://addons.mozilla.org/' gh-pages/updates.json; then exit 0; fi

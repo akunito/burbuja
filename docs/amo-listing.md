@@ -13,7 +13,7 @@ scripts/release
 unset WEB_EXT_API_KEY WEB_EXT_API_SECRET
 ```
 
-The key pair comes from https://addons.mozilla.org/developers/addon/api/key/. Do not type it on the command line: the shell history would keep it. Only the container that uploads gets it. The script waits up to 15 minutes for AMO's automatic approval and then saves the signed file in `web-ext-artifacts/`. "Approval: timeout exceeded" means the version is submitted and a person will look at it: do not submit it again.
+The key pair comes from https://addons.mozilla.org/developers/addon/api/key/. Do not type it on the command line: the shell history would keep it. Only the container that uploads gets it. The script waits up to 15 minutes for AMO's automatic approval and then saves the signed file in `web-ext-artifacts/`. If that does not come in time, the version is submitted and a person will look at it: the script says so and ends without an error (so does the workflow, without a GitHub release). Do not submit it again.
 
 A version number can be used only once in both channels together, and a listed version must be higher than the last approved listed one.
 
