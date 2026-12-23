@@ -154,7 +154,7 @@ Las mismas cinco y en el mismo orden. Textos:
 Update the version in the first line for every submission.
 
 ````text
-Burbuja 0.3.0, the first public version: please read it as a new add-on. 0.2.0 was never public or reviewed. Permissions, hosts and data types are still the same as in it.
+Burbuja 0.3.0, the first listed version: please read it as a new add-on. 0.1.0 was self-distributed; 0.2.0 was never public or reviewed. Permissions, hosts and data types are still the same as in it.
 
 SINCE 0.2.0 (only useful if you have its files)
 - Text-to-speech asks with client=gtx, before client=dict-chrome-ex; same host and data.
@@ -183,7 +183,7 @@ WHY <all_urls>
 The user can select text on any site and in any frame. The content script watches for selections and shows icon and bubble. Without a press of the user it sends no text.
 
 CLOSED SHADOW ROOT: NO SECURITY BOUNDARY
-In Firefox a page can reach its nodes through event.originalTarget, and read or restyle the bubble. So our controls ignore events made by scripts, count a click only where we placed icon or bubble, and a key only on a control the user went to (meant() in entrypoints/content/index.tsx). The DeepL key is never in the page.
+In Firefox a page can reach its nodes through event.originalTarget, and read or restyle the bubble. So our controls ignore events made by scripts, count a click only where we placed icon or bubble, and a key only on a control that has the focus after a Tab or a press of the user (meant() in entrypoints/content/index.tsx). The DeepL key is never in the page.
 
 BUILD
 WXT (Vite), minified. Default environment (Node 24.14.0, npm 11.9.0), from the source archive:

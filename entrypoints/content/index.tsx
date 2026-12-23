@@ -319,7 +319,7 @@ export default defineContentScript({
        */
       meant(e) {
         if (!e.isTrusted) return false;
-        if (!e.detail) return import.meta.env.BROWSER !== 'firefox' || (!!chosen && e.currentTarget === chosen);
+        if (!e.detail) return import.meta.env.BROWSER !== 'firefox' || (e.currentTarget === chosen && ui!.shadow.activeElement === chosen);  // the focus too: no focusout comes when the page moves the control
         if (within(e as PointerEvent)) return true;
         paint();  // <html> got another transform or zoom since: the bubble goes to its place again
         return false;

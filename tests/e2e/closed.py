@@ -91,6 +91,13 @@ def check(d, mock, has_root, find):
                 do('focus', sel)
                 ActionChains(d).send_keys(key).perform()
             nothing(f'{sel} with the focus from the page', 0.15)
+        do('form', '[data-testid=swap]')
+        ActionChains(d).send_keys(Keys.TAB).perform()
+        time.sleep(0.2)
+        assert d.execute_script("return document.activeElement.matches('#form input') && document.querySelectorAll('#form button').length") == 1, 'not in the form: nothing tested'
+        ActionChains(d).send_keys(Keys.ENTER).perform()
+        nothing('Enter in a field of the page, with a control of ours as its submit button')
+        do('unform')
         do('focus', '[data-testid=to]')
         ActionChains(d).send_keys('f').perform()
         nothing('a letter for a select with the focus from the page')

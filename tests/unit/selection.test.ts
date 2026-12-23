@@ -22,5 +22,6 @@ describe('hostExcluded', () => {
     expect(hostExcluded('google.com', [' Google.com '])).toBe(true);
     expect(hostExcluded('notgoogle.com', ['google.com'])).toBe(false);
     expect(hostExcluded('x.com', ['', ' '])).toBe(false);
+    expect(hostExcluded('docs.google.com.', ['google.com'])).toBe(true);
   });
 });

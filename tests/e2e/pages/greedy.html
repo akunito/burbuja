@@ -29,6 +29,14 @@
     cover, uncover() { for (const e of all('#cover,#lab')) e.remove(); },
     label(sel) { const [e] = all(sel); if (!e) return; e.id = 'target'; const l = document.createElement('label'); l.htmlFor = 'target'; l.id = 'lab'; e.parentNode.append(l); cover('#lab'); },
     focus(sel) { all(sel)[0]?.focus(); },
+    // on a Tab of the user: focuses the control, takes it into a form of its own as the submit button, and has the focus in its own field again
+    form(sel) {
+      const f = document.createElement('form'), i = document.createElement('input'), [b] = all(sel), at = b.parentNode, next = b.nextSibling;
+      f.id = 'form'; f.onsubmit = (e) => e.preventDefault(); f.append(i); document.body.prepend(f); i.focus({ preventScroll: true });
+      const tab = (e) => { if (e.key !== 'Tab') return; e.preventDefault(); b.focus({ preventScroll: true }); f.append(b); setTimeout(() => i.focus({ preventScroll: true }), 20); };
+      addEventListener('keydown', tab, { capture: true, once: true });
+      this.unform = () => { at.insertBefore(b, next); f.remove(); };
+    },
     picks(on) { picks = on; },
     where(sel) { const r = all(sel)[0]?.getBoundingClientRect(); document.documentElement.dataset.where = r ? JSON.stringify([r.left + r.width / 2, r.top + r.height / 2]) : ''; },
   };

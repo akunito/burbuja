@@ -155,6 +155,7 @@ export function pageHost(): string {
 }
 
 export function hostExcluded(host: string, excluded: readonly string[]): boolean {
+  if (host.endsWith('.')) host = host.slice(0, -1);  // the same site, and the list has it without
   for (const e of excluded) {
     const x = e.trim().toLowerCase();
     if (x && (host === x || host.endsWith(`.${x}`))) return true;
