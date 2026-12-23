@@ -4,9 +4,9 @@ Everything the Chrome Web Store needs for Burbuja, which Brave and the other Chr
 
 ## Before the first submission
 
-The listing must be true for the package that is uploaded. `scripts/gate` checks the summary, the permissions, the shortcut, the minimum version and that the notice is in the build; `scripts/release-chrome --dry-run` checks them again, and more, in the zip itself.
+The listing must be true for the package that is uploaded. `scripts/gate` checks the summary, the permissions, the shortcut, the minimum version and that the notice is in the build, on our own page only; `scripts/release-chrome --dry-run` checks them again, and more, in the zip itself.
 
-- [x] **Notice before the first translation.** Firefox shows at install that the selected text is shared; Chrome does not, so the bubble does. See [Consent](#consent).
+- [x] **Notice before the first translation.** Firefox shows at install that the selected text is shared; Chrome does not, so Burbuja does, on a page of its own. See [Consent](#consent).
 - [x] **`minimum_chrome_version`** is 140. That is the first Chrome with `storage.local.setAccessLevel`, which hides the DeepL key from content scripts; in 124 and 139 the service worker does not start and nothing is translated (measured on 2026-12-23 in Chrome 124.0.6367.118, 139.0.7258.127 and 140.0.7339.207).
 - [x] **Summary.** It comes from `extDescription` in the package, not from the dashboard; the texts are below.
 - [x] **Images.** In [`chrome-store/`](chrome-store/), made by `scripts/store-images`; see [Images](#images).
@@ -32,7 +32,7 @@ Only the owner can do these: they need the account, money or a legal statement.
 
 ## Scriptable
 
-- **The package**: `scripts/release-chrome --dry-run` writes `.output/burbuja-<version>-chrome.zip` and prints its size and sha256. It builds twice and compares the two file by file, then unzips the package and checks: Manifest V3 ([required for new items](https://developer.chrome.com/docs/webstore/best-practices)), the version, the minimum Chrome version, the permissions and hosts, the shortcut, the lengths of name and summary in each language, the summary against this page, the hosts against both languages of the privacy policy, that every file the manifest names is there and that nothing else is (sources, maps, tests), no `key`, `update_url` or `browser_specific_settings`, and that it is not a `WXT_E2E` build. Last, it loads the zip's files in the host's headless Brave: no manifest warning or error, the shortcut assigned, and one translation from the shortcut through the notice.
+- **The package**: `scripts/release-chrome --dry-run` writes `.output/burbuja-<version>-chrome.zip` and prints its size and sha256. It builds twice and compares the two file by file, then unzips the package and checks: Manifest V3 ([required for new items](https://developer.chrome.com/docs/webstore/best-practices)), the version, the minimum Chrome version, the permissions and hosts, the shortcut, the lengths of name and summary in each language, the summary against this page, the hosts against both languages of the privacy policy, that every file the manifest names is there and that nothing else is (sources, maps, tests), no `key`, `update_url` or `browser_specific_settings`, and that it is not a `WXT_E2E` build. Last, it loads the zip's files in the host's headless Brave: no manifest warning or error, the shortcut assigned, and one translation from the shortcut through the notice on our page.
 - **The checks themselves**: `scripts/release-chrome --self-test` does the same and also breaks a copy of the package once per check, printing the message each one gives.
 - **No upload mode**: without an option the script says that the first upload is by hand and fails.
 - **The images**: `scripts/store-images`.
@@ -73,7 +73,7 @@ Select text and read its translation in a bubble. The text goes to Google, Bing 
 Burbuja translates the text you select, where you are reading it. A small bubble opens next to the text and closes with Esc or a click outside.
 
 WHAT IS SENT, AND TO WHOM
-When you ask for a translation, the text you selected and the two languages are sent to a translation engine: Google Translate™, Microsoft Bing or DeepL. If one fails, the text goes to the next one. When you press listen, the translation is sent to Google's text-to-speech. If that does not work, or you switch both Google engines off, your browser's own voices read it (some of them can be online ones). Nothing is sent before you ask, and the first time the bubble explains this and waits until you agree. The address of the page is never sent. The developer receives nothing: there is no server, no account and no telemetry.
+When you ask for a translation, the text you selected and the two languages are sent to a translation engine: Google Translate™, Microsoft Bing or DeepL. If one fails, the text goes to the next one. When you press listen, the translation is sent to Google's text-to-speech. If that does not work, or you switch both Google engines off, your browser's own voices read it (some of them can be online ones). Nothing is sent before you ask, and the first time a page of Burbuja explains this and waits until you agree. The address of the page is never sent. The developer receives nothing: there is no server, no account and no telemetry.
 
 HOW TO USE
 - Select text on a web page and click the small icon that appears. Reload the tabs that were already open when you installed Burbuja.
@@ -112,7 +112,7 @@ Selecciona texto y lee su traducción en una burbuja. El texto va a Google, Bing
 Burbuja traduce el texto que seleccionas, donde lo estás leyendo. Se abre una pequeña burbuja junto al texto y se cierra con Esc o con un clic fuera.
 
 QUÉ SE ENVÍA Y A QUIÉN
-Cuando pides una traducción, el texto seleccionado y los dos idiomas se envían a un motor de traducción: Google Translate™, Microsoft Bing o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción se envía a la voz de Google. Si no funciona, o desactivas los dos motores de Google, la leen las voces de tu navegador (algunas pueden ser en línea). No se envía nada antes de que lo pidas, y la primera vez la burbuja lo explica y espera a que aceptes. Nunca se envía la dirección de la página. El desarrollador no recibe nada: no hay servidor, ni cuenta, ni telemetría.
+Cuando pides una traducción, el texto seleccionado y los dos idiomas se envían a un motor de traducción: Google Translate™, Microsoft Bing o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción se envía a la voz de Google. Si no funciona, o desactivas los dos motores de Google, la leen las voces de tu navegador (algunas pueden ser en línea). No se envía nada antes de que lo pidas, y la primera vez una página de Burbuja lo explica y espera a que aceptes. Nunca se envía la dirección de la página. El desarrollador no recibe nada: no hay servidor, ni cuenta, ni telemetría.
 
 CÓMO SE USA
 - Selecciona texto en una página web y pulsa el pequeño icono que aparece. Recarga las pestañas que ya estaban abiertas al instalar Burbuja.
@@ -225,7 +225,7 @@ Tick the three certifications: the data is not sold, not used for anything unrel
 ```text
 No account is needed.
 1. Install, then open or reload a page with foreign text, for example https://pl.wikipedia.org/wiki/Krak%C3%B3w (tabs that were already open need a reload).
-2. Select a sentence with the mouse. A small icon appears next to it for 4 seconds. Click it, or press Alt+Shift+Y. The first time, the bubble shows what is sent and to whom, and sends nothing until you press "Agree and translate"; then it shows the translation. A click in the first half second after the notice appears is ignored; on a page that covers or fades the bubble, the button opens the same notice in the options page. To see the notice again, remove and install the extension.
+2. Select a sentence with the mouse. A small icon appears next to it for 4 seconds. Click it, or press Alt+Shift+Y. The first time, the bubble says that nothing was sent yet. Its button "Read and decide" opens our own page in a tab: at the top, what is sent and to whom, with "Agree and translate" and "Not now". Press "Agree and translate" (a click in the first half second is ignored): the tab closes and the bubble shows the translation. Nothing is sent before that. To see the notice again, remove and install the extension.
 3. In the bubble: change a language, swap, the engine button (translates again with another engine), listen, copy, drag by the top bar. Esc closes it.
 4. The gear opens the options: enable, order and test the engines. If one engine does not answer from your network, the next one does; the button in the bubble names it.
 5. DeepL is optional and needs an API key. Test key: <add it only in the dashboard and revoke it after the review>
@@ -237,12 +237,13 @@ Network requests are in the service worker only, after "Agree and translate" in 
 
 Google's own pages do not agree on where the data notice must be. The [violation guide](https://developer.chrome.com/docs/webstore/troubleshooting) (Purple Nickel) says that a prominent notice in the store listing is enough. The [user data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), question 10, says that it is not: notice and agreement must be inside the extension. The [policy](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) asks for informed consent, and since [August 2026](https://developer.chrome.com/blog/cws-policy-updates-2026) every collection must be disclosed prominently, also the one the extension obviously needs.
 
-The description above opens with what is sent. The icon in the page says only "Translate", so clicking it does not satisfy the strict reading. The notice in the bubble before the first translation satisfies both.
+The description above opens with what is sent. The icon in the page says only "Translate", so clicking it does not satisfy the strict reading. The notice on our own page before the first translation satisfies both.
 
-- **Text**, `uiConsent` in `public/_locales`: "To translate, Burbuja sends the text you select to the engines enabled in the settings: Google, Microsoft Bing and, with your own key, DeepL. Listen also uses Google's voice. The developer receives nothing." Below it a link to the privacy policy, *Agree and translate* and *Not now*. English, Spanish and Polish.
-- **Before the agreement** the service worker refuses every translation and every listen that comes from a page, also by the shortcut, a language change or another tab. *Not now*, Esc and a click outside close the bubble and store nothing. *Test* in the options works, because it sends a fixed sentence.
-- **Only a button in view counts.** A page could hide the bubble under something else and get a click on its button. So the click counts when Chrome itself reports that the whole notice has been uncovered and undistorted for half a second (`src/seen.ts`). Where it is not, which also happens on honest pages with a filter or opacity of their own, the button opens the same notice in the options page, which no page can cover; the pending translation runs after the answer there.
-- **After it** the pending translation runs. The agreement is stored in storage.local, once per device, and holds for all tabs. A change in what is sent or to whom needs a new text and a higher `CONSENT_VERSION` in `src/settings.ts`: then everyone is asked again.
+- **In the bubble**, `uiAsk` in `public/_locales`: "This text has not been sent yet. Burbuja first needs your OK on where the text you select goes. The question opens in its own tab." *Read and decide* opens our page, *Not now* closes the bubble. Neither gives the consent.
+- **On our page**, `options.html#consent`, above the settings: "Before the first translation" and `uiConsent`: "To translate, Burbuja sends the text you select to the engines enabled in the settings: Google, Microsoft Bing and, with your own key, DeepL. Listen also uses Google's voice. The developer receives nothing." Below it a link to the privacy policy, *Agree and translate* and *Not now*. English, Spanish and Polish.
+- **Why not in the bubble.** The bubble is drawn inside the web page, which can cover, cut, shrink or move it and so get a click on a button that nobody saw; no check from inside found all the ways. No page can cover, frame or press our own page. The service worker takes the consent only from there, never from a content script. A click in the first half second after the page appears is ignored: it can be the second one of a double click in the bubble.
+- **Before the agreement** the service worker refuses every translation and every listen that comes from a page, also by the shortcut, a language change or another tab. *Not now*, Esc, a click outside and closing our page store nothing. *Test* in the options works, because it sends a fixed sentence.
+- **After it** our page closes, the browser goes back to the web page, and the bubble that asked translates by itself. That works from an incognito window too, where our page opens in a normal window. The agreement is stored in storage.local, once per device, and holds for all tabs. A change in what is sent or to whom needs a new text and a higher `CONSENT_VERSION` in `src/settings.ts`: then everyone is asked again.
 - **Firefox** asks at install and its build has none of this.
 
 ## If something goes wrong
@@ -252,7 +253,7 @@ The review takes [a few days, at times some weeks](https://developer.chrome.com/
 | Violation | Likely reason here | Answer |
 |---|---|---|
 | Purple Potassium, excessive permissions | all sites, or one of the six hosts | appeal with the justification above |
-| Purple Nickel, prominent disclosure | the notice in the bubble was not seen, or is not clear enough | point to step 2 of the test instructions; change the text where asked, new version |
+| Purple Nickel, prominent disclosure | the notice on our page was not seen, or is not clear enough | point to step 2 of the test instructions; change the text where asked, new version |
 | Purple Argon, privacy declarations | the data table does not match | correct the Privacy tab |
 | Purple Lithium, privacy policy | the link fails or does not match | correct `main`, submit again |
 | Purple Copper, secure transmission | the selected text is in the address of Google's requests (HTTPS) | explain that Google's main endpoint refuses POST (measured 2026-10-24; not settled for the other two); if that is not accepted, the engine has to go |

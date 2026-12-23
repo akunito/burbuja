@@ -139,6 +139,7 @@ export interface SettingsEditor {
 /** storage.sync takes 8192 bytes per item, name included, and all settings are one item. That is a list of about 350 sites. */
 const MAX_ITEM_BYTES = 8192;
 export class TooLong extends Error {}
+const tooLong = (s: Settings) => new TextEncoder().encode(SYNC_KEY + JSON.stringify(s)).length > MAX_ITEM_BYTES;
 const RETRY_MS = 5000;
 
 /**
@@ -150,15 +151,18 @@ const RETRY_MS = 5000;
  * One write at a time. Firefox can store overlapping writes in another order: of three set() without a wait the last one was
  * lost in 2 to 5 of 600 (storage.sync in Zen 1.22; storage.local 0). Changes during a write go together in the next one.
  *
- * Chrome refuses writes after 120 in a minute. From the first refusal on (`refused` is called) the changes stay on screen and
- * are collected, and one write for all of them is tried every 5 s, on what is stored by then.
+ * Chrome refuses writes after 120 in a minute. From the first refusal on the changes stay on screen and are collected, and one
+ * write for all of them is tried every 5 s, on what is stored by then. `refused` is told when that begins (true) and ends. Any other
+ * error is taken for the same: what was changed stays on screen with the warning, for as long as it lasts.
  */
-export function editSettings(show: (s: Settings) => void, refused: () => void = () => {}): SettingsEditor {
+export function editSettings(show: (s: Settings) => void, refused: (waiting: boolean) => void = () => {}): SettingsEditor {
   type Change = (newest: Settings) => Partial<Settings>;
+  /** tooLong: by now, with what was stored elsewhere since. */
+  interface Waiting { n: number; change: Change; tooLong?: true }
   let now: Settings | undefined;
   let saving = 0;
   let last = 0;
-  let waiting: { n: number; change: Change }[] = [];
+  let waiting: Waiting[] = [];
   let retrying: Promise<void> | undefined;
   const take = (s: Settings) => { if (!saving) show((now = s)); };  // while saving, events tell of the steps before the last one
   const live = liveSettings(take);
@@ -170,23 +174,34 @@ export function editSettings(show: (s: Settings) => void, refused: () => void = 
     if (writing) return (next ??= writing.catch(() => {}).then(() => { next = undefined; return put(); }));
     return (writing = saveSettings(now!).finally(() => { writing = undefined; }));
   };
-  const write = (n: number, change: Change) => put().then(
-    () => { waiting = waiting.filter((w) => w.n > n); },
-    () => { waiting.push({ n, change }); retrying ??= retry(); },
+  const write = (w: Waiting) => put().then(
+    () => { waiting = waiting.filter((x) => x.n > w.n); },
+    () => { waiting.push(w); retrying ??= retry(); },
   );
   const retry = async () => {
-    refused();
-    while (waiting.length) {
+    refused(true);
+    for (;;) {
       await new Promise((r) => setTimeout(r, RETRY_MS));
+      if (!waiting.length) break;  // a later write had them: writing now could only undo a change made elsewhere
       const changes = waiting;
       waiting = [];
       try {
-        await saveSettings(changes.reduce((s, w) => apply(s, w.change), await readSettings()));
+        let s = await readSettings();
+        let any = false;
+        for (const w of changes) {
+          const next = apply(s, w.change);
+          if ((w.tooLong = tooLong(next) || undefined)) continue;
+          s = next;
+          any = true;
+        }
+        if (any) await saveSettings(s);
       } catch {
         waiting = changes.concat(waiting);
       }
+      if (!waiting.length) break;
     }
     retrying = undefined;
+    refused(false);
   };
   return {
     load: async () => {
@@ -196,14 +211,15 @@ export function editSettings(show: (s: Settings) => void, refused: () => void = 
     async save(change) {
       if (!now) take(await live.load());  // never defaults over settings nobody could read
       const next = apply(now!, change);
-      if (new TextEncoder().encode(SYNC_KEY + JSON.stringify(next)).length > MAX_ITEM_BYTES) throw new TooLong();
+      if (tooLong(next)) throw new TooLong();
       saving++;
       show((now = next));
-      const n = ++last;
+      const w: Waiting = { n: ++last, change };
       try {
-        if (retrying) waiting.push({ n, change });
-        else await write(n, change);
+        if (retrying) waiting.push(w);
+        else await write(w);
         await retrying;
+        if (w.tooLong) throw new TooLong();
       } finally {
         if (!--saving) {
           live.forget();

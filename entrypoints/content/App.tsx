@@ -8,7 +8,6 @@ import type { ChainResult } from '../../src/engines/chain';
 import { ENGINE_IDS, type EngineId } from '../../src/engines/types';
 import { ENGINE_LABEL, errText, t } from '../../src/i18n';
 import type { Picked } from '../../src/selection';
-import { watchSeen } from '../../src/seen';
 import { clampBox, frame, place } from '../../src/selection';
 
 export interface PanelState {
@@ -17,8 +16,10 @@ export interface PanelState {
   to: string;
   loading: boolean;
   result?: ChainResult;
-  /** Chrome build: the request that the background refused for lack of consent. Set = the data notice is shown. */
+  /** Chrome build: the request that the background refused for lack of consent. Set = the bubble says that it has to ask first. */
   refused?: () => void;
+  /** Chrome build: our page with the notice was opened from here. */
+  asked?: true;
   enginesEnabled: readonly EngineId[];
 }
 
@@ -43,8 +44,7 @@ export interface Actions {
   copy(): Promise<boolean>;
   close(): void;
   settings(): void;
-  /** seen: src/seen.ts */
-  agree(seen: boolean): void;
+  ask(): void;
 }
 
 const I = {
@@ -58,7 +58,7 @@ const I = {
   close: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>,
 };
 
-const onControl = (e: Event) => !!(e.target as Element).closest('select,button,a,.menu');
+const onControl = (e: Event) => !!(e.target as Element).closest('select,button,.menu');
 // the mousedown default would take the focus from a page field, and with it the text selected there; user-select:none does not prevent that
 const keepSelection = (e: Event) => { if (!onControl(e)) e.preventDefault(); };
 
@@ -80,15 +80,13 @@ export function App({ s, a }: { s: ViewState; a: Actions }) {
   );
 }
 
-/** The text takes the focus, so that it is read out and Tab goes on to its buttons, but Enter alone does not agree. */
-function Notice({ a }: { a: Actions }) {
+/**
+ * Nothing in here gives the consent: the page around can cover, move, fade or enlarge the bubble, and get a click on a button that
+ * nobody saw. The notice itself is on a page of ours. The text takes the focus, so that it is read out and Tab goes on to its
+ * buttons, but Enter alone does nothing.
+ */
+function Ask({ a }: { a: Actions }) {
   const text = useRef<HTMLParagraphElement>(null);
-  const watch = useRef<ReturnType<typeof watchSeen>>();
-  useLayoutEffect(() => {
-    const w = watch.current = watchSeen(text.current!.parentElement!);
-    return w.stop;
-  }, []);
-  const agree = () => { const seen = watch.current!.seen(); if (seen !== undefined) a.agree(seen); };
   useLayoutEffect(() => {
     const el = text.current!;
     const before = document.activeElement as HTMLElement | null;
@@ -96,11 +94,10 @@ function Notice({ a }: { a: Actions }) {
     return () => { if ((el.getRootNode() as ShadowRoot).activeElement) before?.focus?.({ preventScroll: true }); };
   }, []);
   return (
-    <div class="notice" data-testid="notice">
-      <p ref={text} tabIndex={-1} data-testid="consent-text">{t('uiConsent')}</p>
-      <a class="link" href="https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md" target="_blank" rel="noopener noreferrer">{t('uiPrivacyPolicy')}</a>
+    <div class="ask" data-testid="ask">
+      <p ref={text} tabIndex={-1} data-testid="ask-text">{t('uiAsk')}</p>
       <div>
-        <button class="agree" data-testid="agree" onClick={agree}>{t('uiAgree')}</button>
+        <button class="main" data-testid="ask-open" onClick={(e) => { if (e.isTrusted) a.ask(); }}>{t('uiAskOpen')}</button>
         <button data-testid="not-now" onClick={a.close}>{t('uiNotNow')}</button>
       </div>
     </div>
@@ -126,6 +123,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
     const el = ref.current;
     if (!el?.offsetWidth) return;  // not displayed: the page's dialog with us in it was closed a moment ago
     const f = frame((el.getRootNode() as ShadowRoot).host);
+    el.style.maxWidth = `${(f.vw - 16) / f.k}px`;  // 100vw has the page's scrollbar in it
     const m = moved.current;
     const w = el.offsetWidth * f.k, h = el.offsetHeight * f.k;
     const p = at.current = m ? clampBox(m.left, m.top, w, h, f.vw, f.vh) : place(anchor, w, h, f.vw, f.vh);
@@ -151,6 +149,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
     zone.classList.add('dragging');
     zone.onpointermove = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
+      if (!zone.hasPointerCapture(e.pointerId)) return end();  // taken out of the page and put back meanwhile (putBack in index.tsx)
       moved.current = { left: ev.clientX - dx, top: ev.clientY - dy };
       put();
       moved.current = at.current;
@@ -163,12 +162,12 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
       else removeEventListener('dragstart', noNativeDrag, true);
     };
     addEventListener('dragstart', noNativeDrag, true);
-    // also fires after pointerup and pointercancel
-    zone.onlostpointercapture = () => {
+    const end = () => {
       removeEventListener('dragstart', noNativeDrag, true);
       zone.onpointermove = zone.onlostpointercapture = null;
       zone.classList.remove('dragging');
     };
+    zone.onlostpointercapture = end;  // also fires after pointerup and pointercancel
   };
   // layout, not passive: a passive effect runs after the paint and would close a menu opened by a click in between
   useLayoutEffect(() => { setMenu(false); }, [p.loading]);
@@ -192,7 +191,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
       </div>
 
       <div class="body" aria-live="polite">
-        {import.meta.env.BROWSER !== 'firefox' && p.refused ? <Notice a={a} /> : <>
+        {import.meta.env.BROWSER !== 'firefox' && p.refused ? <Ask a={a} /> : <>
         {p.loading && <div class="loading"><span class="spinner" />{t('uiLoading')}</div>}
         {!p.loading && r?.ok && (
           <>

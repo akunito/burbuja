@@ -3,6 +3,7 @@
 Not the WXT_E2E build: the shadow root is closed and there are no marks, so the bubble is read through CDP."""
 import glob, json, shutil, sys, tempfile, time, zipfile
 from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from tests.e2e.cases import PAGES, select_paragraph, wait
 from tests.e2e_chrome.mock import ChromeMock
@@ -75,11 +76,20 @@ def main():
         time.sleep(0.5)  # no mark of the content script in this build
         select_paragraph(d, 'pl')
         ActionChains(d).key_down(Keys.ALT).key_down(Keys.SHIFT).send_keys('Y').key_up(Keys.SHIFT).key_up(Keys.ALT).perform()
-        agree = wait(d, lambda: bubble(d, 'agree'), msg='the shortcut did not open the data notice')
-        assert not mock.seen, f'sent before the consent: {mock.seen}'
-        time.sleep(1)  # the button does nothing until the notice was in view for half a second
-        x0, y0, x1, _, _, y1, *_ = d.cdp('DOM.getBoxModel', {'backendNodeId': agree['backendNodeId']})['model']['content']
+        ask = wait(d, lambda: bubble(d, 'ask-open'), msg='the shortcut did not bring the question')
+        page = d.current_window_handle
+        time.sleep(0.3)  # the opening animation: 120 ms
+        x0, y0, x1, _, _, y1, *_ = d.cdp('DOM.getBoxModel', {'backendNodeId': ask['backendNodeId']})['model']['content']
         d.click_at((x0 + x1) / 2, (y0 + y1) / 2)
+        notice = lambda: [t['targetId'] for t in d.targets('page') if t['url'].startswith(f'chrome-extension://{ext}/options.html#consent')]
+        d.switch_to.window(wait(d, notice, msg='the button in the bubble did not open the notice')[0])
+        n = wait(d, lambda: d.find_elements(By.ID, 'consent'), msg='no notice on our page')[0]
+        assert all(x in n.text for x in ('Google', 'Microsoft Bing', 'DeepL')), n.text
+        time.sleep(0.6)  # the button does nothing in the first half second
+        assert not mock.seen, f'sent before the consent: {mock.seen}'
+        n.find_element(By.CSS_SELECTOR, 'button').click()
+        wait(d, lambda: not notice(), msg='our page stays after the answer')
+        d.switch_to.window(page)
         out = text(wait(d, lambda: bubble(d, 'out'), msg='no translation after the consent'))
         time.sleep(0.3)
         d.save_screenshot(f'{OUT}/package.png')
@@ -87,7 +97,7 @@ def main():
         late = d.main_world(f'chrome.developerPrivate.getExtensionInfo({json.dumps(ext)})')
         errors = our_errors(d) + (late.get('runtimeErrors') or [])
         assert not errors and not mock.misses, (errors, mock.misses)
-        print(f'shortcut → notice → agree → {out!r}, no errors')
+        print(f'shortcut → question → notice on our page → agree → {out!r}, no errors')
     finally:
         d.quit()
 

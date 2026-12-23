@@ -4,6 +4,7 @@ import background from '../../../entrypoints/background';
 import { type Call, mockFetch } from '../helpers';
 
 const SELF = 'chrome-extension://abc';
+const OURS = { tab: { id: 9 }, frameId: 0, url: `${SELF}/options.html#consent-1-0` };
 const PAGE = { tab: { id: 1 }, frameId: 0, url: 'https://example.com/' };
 const TRANSLATE = { type: 'translate', id: 1, text: 'Hello there', from: 'en', to: 'es' };
 const TTS = { type: 'tts', text: 'Hola', lang: 'es' };
@@ -42,10 +43,20 @@ describe('consent (Chrome build)', () => {
     expect(await ask(TRANSLATE, { ...PAGE, url: `${SELF}/options.html` })).toMatchObject({ ok: true });
     expect(await ask(TRANSLATE)).toMatchObject(REFUSED); // and gives none
   });
-  it('the button allows every page from then on, also after a restart of the worker', async () => {
+  it('no page and no content script can give the consent', async () => {
+    start();
+    for (const url of ['https://example.com/', `https://example.com/${SELF}/options.html`, 'about:blank', undefined]) {
+      const reply = vi.fn();
+      expect(onMessage({ type: 'consent' }, { ...PAGE, url }, reply)).toBe(false);
+      expect(reply).not.toHaveBeenCalled();
+    }
+    expect(await stored()).toBeUndefined();
+    expect(await ask(TRANSLATE)).toMatchObject(REFUSED);
+  });
+  it('the answer on our page allows every page from then on, also after a restart of the worker', async () => {
     start();
     expect(await ask(TRANSLATE)).toMatchObject(REFUSED);
-    await ask({ type: 'consent' });
+    await ask({ type: 'consent' }, OURS);
     expect(await stored()).toBe(1);
     expect(await ask(TRANSLATE)).toMatchObject({ ok: true });
     expect(await ask(TTS, { ...PAGE, tab: { id: 2 } })).toMatchObject({ ok: true });
@@ -72,7 +83,7 @@ describe('consent (Chrome build)', () => {
     const get = vi.spyOn(fakeBrowser.storage.local, 'get').mockImplementation(() => new Promise((r) => { replies.push(r); }));
     start();
     const answer = ask(TRANSLATE);
-    await ask({ type: 'consent' });
+    await ask({ type: 'consent' }, OURS);
     get.mockRestore();
     const timer = setInterval(() => { for (const r of replies.splice(0)) r({}); });
     expect(await answer).toMatchObject({ ok: true });
@@ -82,7 +93,7 @@ describe('consent (Chrome build)', () => {
   it('a consent that cannot be stored still counts until the worker stops', async () => {
     const set = vi.spyOn(fakeBrowser.storage.local, 'set').mockRejectedValue(new Error('x'));
     start();
-    await ask({ type: 'consent' });
+    await ask({ type: 'consent' }, OURS);
     expect(await ask(TRANSLATE)).toMatchObject({ ok: true });
     set.mockRestore();
     start();
@@ -114,16 +125,66 @@ describe('incognito (Chrome build)', () => {
   });
 });
 
-describe('the question asked again in the options page (Chrome build)', () => {
-  it('opens it while there is no consent, and only then', async () => {
-    const create = vi.fn(async () => ({}));
-    Object.assign(fakeBrowser.tabs, { create });
+describe('our page with the notice (Chrome build)', () => {
+  interface Tab { id: number; windowId: number; url?: string; pendingUrl?: string }
+  const url = (tab: number, frame = 0) => `${SELF}/options.html#consent-${tab}-${frame}`;
+  let tabs: Tab[];
+  let create: ReturnType<typeof vi.fn>, update: ReturnType<typeof vi.fn>, focus: ReturnType<typeof vi.fn>;
+  const idle = () => new Promise((r) => setTimeout(r, 5));
+
+  beforeEach(() => {
+    tabs = [{ id: 1, windowId: 10 }];
+    // as the browser: our pages do not open in an incognito window (20), and the opener has to be in the window of the new tab
+    create = vi.fn(async (x: { url: string; openerTabId?: number; windowId?: number }) => {
+      const windowId = x.windowId ?? 10;
+      if (x.openerTabId === 666) throw new Error('Tab opener must be in the same window as the updated tab.');
+      const tab = { id: 100 + tabs.length, windowId, pendingUrl: x.url, url: '' };
+      tabs.push(tab);
+      return tab;
+    });
+    update = vi.fn(async (id: number, x: { url: string }) => Object.assign(tabs.find((t) => t.id === id)!, { url: x.url, pendingUrl: undefined }));
+    focus = vi.fn(async () => ({}));
+    Object.assign(fakeBrowser.tabs, { create, update, query: async () => tabs });
+    Object.assign(fakeBrowser, { windows: { update: focus } });
     start();
-    expect(await ask({ type: 'askConsent' })).toBe(false);
-    expect(create.mock.calls).toEqual([[{ url: `${SELF}/options.html#consent`, openerTabId: 1 }]]);
-    expect(await ask(TRANSLATE)).toMatchObject(REFUSED);
-    await ask({ type: 'consent' });
-    expect(await ask({ type: 'askConsent' })).toBe(true);
+  });
+  const press = (tab: object, frameId = 0) => ask({ type: 'askConsent' }, { ...PAGE, tab, frameId });
+
+  it('one page, whoever asks and however often, also after a restart of the worker; its address names who asked last', async () => {
+    const tab = { id: 1, windowId: 10, incognito: false };
+    expect(await Promise.all([press(tab), press(tab)])).toEqual([false, false]);
+    await idle();
+    expect(create.mock.calls).toEqual([[{ url: url(1), windowId: 10, openerTabId: 1 }]]);
+    expect(focus).not.toHaveBeenCalled();
+    start();
+    await press({ id: 2, windowId: 11, incognito: false }, 7);
+    await idle();
     expect(create).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenLastCalledWith(101, { active: true, url: url(2, 7) });
+    expect(focus.mock.calls).toEqual([[10, { focused: true }]]); // the page is in another window than the second tab
+  });
+  it('from an incognito window, or one that takes no tab: without an opener, and its window comes to the front', async () => {
+    await press({ id: 1, windowId: 20, incognito: true });
+    await idle();
+    expect(create.mock.calls).toEqual([[{ url: url(1) }]]);
+    expect(focus.mock.calls).toEqual([[10, { focused: true }]]);
+    tabs.length = 1;
+    await press({ id: 666, windowId: 30, incognito: false });
+    await idle();
+    expect(create).toHaveBeenLastCalledWith({ url: url(666) });
+    expect(tabs.length).toBe(2);
+  });
+  it('a page that cannot be opened does not block the next press', async () => {
+    create.mockRejectedValueOnce(new Error('x')).mockRejectedValueOnce(new Error('x'));
+    await press({ id: 1, windowId: 10, incognito: false });
+    await press({ id: 1, windowId: 10, incognito: false });
+    await idle();
+    expect(tabs.length).toBe(2);
+  });
+  it('is not opened any more once the user has agreed', async () => {
+    await ask({ type: 'consent' }, OURS);
+    expect(await press({ id: 1, windowId: 10, incognito: false })).toBe(true);
+    await idle();
+    expect(create).not.toHaveBeenCalled();
   });
 });

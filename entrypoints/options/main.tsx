@@ -8,16 +8,15 @@ import { browser } from 'wxt/browser';
 import type { EngineId } from '../../src/engines/types';
 import { ENGINE_LABEL, errText, t, uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
-import type { TranslateReply } from '../../src/messages';
+import type { AgreedMsg, ToBackground, TranslateReply } from '../../src/messages';
 import { DEEPL_KEY, type Settings, TooLong, editSettings, hasKeyConsent, loadDeepLKey, mergeHosts, normalize, requestKeyConsent } from '../../src/settings';
-import { watchSeen } from '../../src/seen';
 import './style.css';
 
 let show: (s: Settings) => void = () => {};
-let refused = () => {};
-const editor = editSettings((s) => show(s), () => refused());
+let refused: (waiting: boolean) => void = () => {};
+const editor = editSettings((s) => show(s), (waiting) => refused(waiting));
 
-type Problem = 'optNotSaved' | 'optNotSavedYet' | 'optTooLong';
+type Problem = 'optNotSaved' | 'optTooLong';
 const problemOf = (e: unknown): Problem => (e instanceof TooLong ? 'optTooLong' : 'optNotSaved');
 type TestState = { busy: true } | { busy: false; ok: boolean; text: string };
 
@@ -61,25 +60,48 @@ function useDraft(stored: string, save: (typed: string, base: string) => Promise
 
 const lines = (text: string): string[] => text.split('\n').map((x) => x.trim()).filter(Boolean);
 
+const TOO_EARLY_MS = 500;
+
 /**
- * Chrome build: the data notice of the bubble, for pages where it cannot be seen well (seen() in the bubble). No page can cover
- * or frame this one, so only a click that comes too early to be meant for it is ignored.
+ * Chrome build: the data notice, the only place where the user can agree to it: no page can cover, frame or press this one. The bubble
+ * opens it with the tab and the frame to go back to in the address (openNotice in background.ts).
  */
 function Consent() {
   const el = useRef<HTMLElement>(null);
-  const watch = useRef<ReturnType<typeof watchSeen>>();
   const [failed, setFailed] = useState(false);
+  // The second click of a double click in the bubble, wherever a page had moved that, lands here.
+  const since = useRef(0);
   useLayoutEffect(() => {
-    const w = watch.current = watchSeen(el.current!);
-    return w.stop;
+    const shown = () => { since.current = performance.now(); el.current!.focus(); };
+    shown();
+    addEventListener('hashchange', shown);  // asked again, by another bubble
+    document.addEventListener('visibilitychange', shown);
+    return () => { removeEventListener('hashchange', shown); document.removeEventListener('visibilitychange', shown); };
   }, []);
-  // closing goes back to the page, whose bubble then translates
-  const agree = () => { if (watch.current!.seen() !== undefined) browser.runtime.sendMessage({ type: 'consent' }).then(() => window.close(), () => setFailed(true)); };
+  const answer = async (yes: boolean) => {
+    const [, tab, frameId] = location.hash.split('-').map(Number);
+    if (yes) {
+      try {
+        if (!(await browser.runtime.sendMessage({ type: 'consent' } satisfies ToBackground))) throw 0;
+      } catch {
+        return setFailed(true);
+      }
+      if (tab) browser.tabs.sendMessage(tab, { type: 'agreed' } satisfies AgreedMsg, { frameId }).catch(() => {});  // gone meanwhile
+    }
+    // Not left to the opener: a tab of an incognito window cannot be that.
+    if (tab) await browser.tabs.update(tab, { active: true }).then((t) => browser.windows.update(t!.windowId, { focused: true })).catch(() => {});
+    const me = await browser.tabs.getCurrent();
+    if (me?.id) await browser.tabs.remove(me.id);  // window.close() does nothing once the tab has a history
+  };
   return (
-    <section id="consent" ref={el}>
-      <p>{t('uiConsent')}</p>
+    <section id="consent" ref={el} tabIndex={-1} aria-labelledby="consent-title" aria-describedby="consent-text">
+      <h2 id="consent-title">{t('uiConsentTitle')}</h2>
+      <p id="consent-text">{t('uiConsent')}</p>
       <p><a href="https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md" target="_blank" rel="noopener noreferrer">{t('uiPrivacyPolicy')}</a></p>
-      <p class="key"><button class="agree" onClick={agree}>{t('uiAgree')}</button><button onClick={() => window.close()}>{t('uiNotNow')}</button></p>
+      <p class="key">
+        <button class="agree" onClick={(e) => { if (e.isTrusted && performance.now() - since.current >= TOO_EARLY_MS) void answer(true); }}>{t('uiAgree')}</button>
+        <button onClick={() => void answer(false)}>{t('uiNotNow')}</button>
+      </p>
       {failed && <p class="bad" role="alert">{t('optNotSaved')}</p>}
     </section>
   );
@@ -93,6 +115,8 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
   const [showKey, setShowKey] = useState(false);
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<Problem>();
+  /** Settings that the browser refuses to store for now. Apart from `problem`: a key or a list saved meanwhile says nothing about them. */
+  const [waiting, setWaiting] = useState(false);
   const [tests, setTests] = useState<Partial<Record<EngineId, TestState>>>({});
   const savedTimer = useRef(0);
   const loc = uiLocale();
@@ -120,7 +144,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
   savedKeyRef.current = savedKey;
   useLayoutEffect(() => {  // not passive: that one runs after the paint, and a change could come before it
     show = setS;
-    refused = () => setProblem('optNotSavedYet');
+    refused = setWaiting;
     editor.load().then(setS, () => {});  // the newest known: a change may have come between the first load and this
     const takeKey = (v: string) => {
       setKey((k) => (k === savedKeyRef.current ? v : k));  // typed and not saved yet: stays
@@ -168,7 +192,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
   return (
     <main>
       <header><img src="/icon/128.png" alt="" /><h1>{t('optTitle')}</h1></header>
-      {import.meta.env.BROWSER !== 'firefox' && location.hash === '#consent' && <Consent />}
+      {import.meta.env.BROWSER !== 'firefox' && location.hash.startsWith('#consent') && <Consent />}
 
       <section>
         <h2>{t('optLanguages')}</h2>
@@ -263,6 +287,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
       <p class="privacy">{t('optPrivacy')}</p>
       <div class="notes">
         {saved && <div class="toast" role="status">{t('optSaved')}</div>}
+        {waiting && <div class="alert" role="alert">{t('optNotSavedYet')}</div>}
         {alert && <div class="alert" role="alert">{t(alert)}</div>}
       </div>
     </main>

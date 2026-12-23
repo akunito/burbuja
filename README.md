@@ -121,7 +121,7 @@ The Google and Bing endpoints are free and unofficial: they can change without n
 
 ## Privacy
 
-The developer of Burbuja receives **nothing**: no statistics, no analytics, no account, no server of its own. The translation services do receive the text you translate, which is why the install prompt of Firefox and Zen lists *website content*. Chrome and Brave do not say it at install, so there the bubble does, the first time you ask for a translation, and sends nothing until you agree. Full text, in English and Spanish: [privacy policy](docs/privacy-policy.md).
+The developer of Burbuja receives **nothing**: no statistics, no analytics, no account, no server of its own. The translation services do receive the text you translate, which is why the install prompt of Firefox and Zen lists *website content*. Chrome and Brave do not say it at install, so there Burbuja does, on a page of its own the first time you ask for a translation, and sends nothing until you agree. Full text, in English and Spanish: [privacy policy](docs/privacy-policy.md).
 
 The text you select is sent only to the translation engines you have enabled, and only when you ask for a translation:
 

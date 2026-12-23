@@ -64,10 +64,13 @@ function selectionOf(doc: Document): Selection | null {
 /** Part of a text that the user edits, also what cannot be edited itself but is in the middle of one. */
 const inEditor = (e: Element) => (e as HTMLElement).isContentEditable || isTextInput(e) || !!e.closest('[contenteditable]:not([contenteditable="false" i])');
 
+/** What an open layer of the page matches: nothing under it takes a click. */
+export const OPEN = ':modal,:popover-open,:fullscreen';
+
 /** The innermost open dialog, popover or fullscreen element of the page around `n`, also across slots and open shadow roots.
  *  Not one in an editor: our host would become part of the user's text, and be saved with it. The bubble then stays in the page:
  *  behind the popover where they overlap, and out of reach under a modal dialog. */
-export function layerOf(n: Node | null | undefined, open = ':modal,:popover-open,:fullscreen'): Element | undefined {
+export function layerOf(n: Node | null | undefined, open = OPEN): Element | undefined {
   while (n && n !== document.documentElement) {
     if (n.nodeType === 1 && (n as Element).matches(open) && !inEditor(n as Element)) return n as Element;
     n = around(n);
@@ -79,23 +82,48 @@ const around = (n: Node): Node | null => (n as Element).assignedSlot ?? n.parent
 // Pressed, named or hidden by the page together with what is in it; or its content is never shown.
 const UNFIT = 'a,button,label,summary,select,textarea,canvas,iframe,object,video,audio,progress,meter,svg,math,[title],[inert],[aria-hidden=true],[role=button],[role=link],[role=option],[role=tab],[role^=menuitem]';
 
+/** The more elements without a place for us, the longer the page stands still. All 10,000 of a list of buttons took 67 ms in Brave
+ *  and 180 ms in Zen, when each level looked at all of them again. */
+const MAX_LOOKED = 1000;
+
 /**
- * Where our host disturbs the page least inside of `layer`: an element with text and no element in it, the nearest one to `n`.
- * A child more or less among other elements changes, wherever it is put, which of them the page's `:last-child`, `:first-child`,
- * `:nth-child()`, `:only-child` or `+` mean, and the dialog jumps. In the text that the user selected, because what the page
- * writes again is gone together with our host, and that text least likely while it is being read.
+ * Where our host disturbs the page least inside of `layer`: an element with text and no element in it, the one that `n` is in or the
+ * nearest one to it. A child more or less among other elements changes, wherever it is put, which of them the page's `:last-child`,
+ * `:first-child`, `:nth-child()`, `:only-child` or `+` mean, and the dialog jumps. At the text that the user selected, because what
+ * the page writes again is gone together with our host, and that text least likely while it is being read. First what comes after it:
+ * what changes by itself, a counter or a clock, is mostly at the top. `lost`: where that has happened already.
+ * undefined: none, or none among the nearest ones.
  */
-export function nest(layer: Element, n: Node): Element | undefined {
+export function nest(layer: Element, n: Node, lost: { has(e: Element): boolean }): Element | undefined {
+  let left = MAX_LOOKED;
   const fits = (e: Element) => {
-    if (e.childElementCount || !e.textContent!.trim() || e.shadowRoot || e.localName.includes('-') || !(e as HTMLElement).checkVisibility() || inEditor(e)) return false;
+    if (e.childElementCount || !e.textContent!.trim() || lost.has(e) || e.shadowRoot || e.localName.includes('-')) return false;
     const unfit = e.closest(UNFIT);
-    return !unfit || unfit.contains(layer);
+    return (!unfit || unfit.contains(layer)) && !inEditor(e) && (e as HTMLElement).checkVisibility();
   };
-  for (let at: Node | null = n; at; at = around(at)) {
-    if (at.nodeType !== 1) continue;
-    if (fits(at as Element)) return at as Element;
-    for (const e of (at as Element).querySelectorAll('*')) if (fits(e)) return e;
-    if (at === layer) return;
+  /** The first or the last one in the tree of `e`. */
+  const within = (e: Element, last: boolean): Element | undefined => {
+    if (--left < 0) return;
+    if (fits(e)) return e;
+    for (let c = last ? e.lastElementChild : e.firstElementChild; c && left > 0; c = last ? c.previousElementSibling : c.nextElementSibling) {
+      const found = within(c, last);
+      if (found) return found;
+    }
+  };
+  if (n.nodeType === 1) {
+    const found = within(n as Element, false);
+    if (found) return found;
+  }
+  for (let at: Node | null = n; at && at !== layer && left > 0;) {
+    let before = (at as Element).previousElementSibling, after = (at as Element).nextElementSibling;
+    while ((before || after) && left > 0) {
+      const found = (after && within(after, false)) ?? (before && within(before, true));
+      if (found) return found;
+      before = before?.previousElementSibling ?? null;
+      after = after?.nextElementSibling ?? null;
+    }
+    at = around(at);
+    if (at?.nodeType === 1 && fits(at as Element)) return at as Element;
   }
 }
 

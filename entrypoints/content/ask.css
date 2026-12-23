@@ -1,0 +1,7 @@
+/* Chrome build only (index.tsx). */
+.ask p { margin: 0 0 4px; outline: none; }
+.ask div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ask button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg2); cursor: pointer; }
+.ask button:hover { border-color: var(--accent); }
+.ask .main { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.ask button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

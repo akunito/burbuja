@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { chromeManifest, contentNoEngineHosts, hostsDeclared, noE2eBuild, noticeOnlyInChrome, summaries } from './checks.mjs';
+import { chromeManifest, consentOnOwnPage, contentNoEngineHosts, hostsDeclared, noE2eBuild, noticeOnlyInChrome, summaries } from './checks.mjs';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const zip = `.output/burbuja-${version}-chrome.zip`;
@@ -66,6 +66,7 @@ function check(dir) {
   const content = js('content-scripts/content.js');
   const policy = text('docs/privacy-policy.md');
   out.push(...noE2eBuild('content.js', content), ...contentNoEngineHosts('content.js', content), ...noticeOnlyInChrome({}, { 'background.js': background, 'content.js': content }));
+  out.push(...consentOnOwnPage(content, list.filter((f) => f.startsWith('chunks/')).map(js).join('\n')));
   out.push(...hostsDeclared(m.host_permissions, background, policy));
   const hosts = (m.host_permissions ?? []).map((h) => h.replace(/^https:\/\/|\/\*$/g, ''));
   policyHosts(policy).forEach((want, i) => {
@@ -122,6 +123,8 @@ function selfTest(good, tmp) {
     ['engine host in the page', add('content-scripts/content.js', ';fetch("https://edge.microsoft.com/x")'), /engine code got bundled/],
     ['undeclared request', add('background.js', ';fetch("https://stats.example.com/")'), /stats\.example\.com is not in host_permissions/],
     ['no data notice', (d) => { const f = join(d, 'background.js'); writeFileSync(f, text(f).replaceAll('needsConsent', 'x')); }, /no consent code/],
+    ['consent in the bubble', add('content-scripts/content.js', ';chrome.runtime.sendMessage({type:"consent"})'), /no button in the bubble may/],
+    ['no notice on our page', (d) => { for (const n of files(d).filter((x) => x.startsWith('chunks/'))) writeFileSync(join(d, n), text(join(d, n)).replaceAll('uiConsent', 'x')); }, /nobody could agree/],
     ['no manifest in the root', drop('manifest.json'), /no manifest\.json in the root/],
     ['second build differs', add('background.js', ' '), /background\.js differs between two builds/],
     ['second build has another file', add('icon/200.png', 'x'), /two builds have different files/],

@@ -43,13 +43,14 @@ export default defineBackground(() => {
   }
 
   // Firefox shows at install what is sent and to whom, Chrome does not. There nothing that a page asks for leaves the device
-  // until the user agrees to the notice in the bubble. Enforced here only: the content script just shows what it is told.
+  // until the user agrees to the notice, on our own page: whatever is in the page around the bubble, that can cover, move or press.
+  // Enforced here only: the content script just shows what it is told.
   let agreed: boolean | undefined;
   /** Rejects when storage cannot be read, like the settings: nothing is sent, and the next request reads again. */
   const hasAgreed = async (): Promise<boolean> => {
     if (agreed === undefined) {
       const stored = (await browser.storage.local.get(CONSENT_KEY))[CONSENT_KEY] === CONSENT_VERSION;
-      agreed ??= stored;  // the button may have been pressed meanwhile
+      agreed ??= stored;  // the user may have agreed meanwhile
     }
     return agreed;
   };
@@ -60,7 +61,21 @@ export default defineBackground(() => {
     hasAgreed().catch(() => {});  // ahead of the first request
   }
   // By address, not by tab: the options page is a tab too, and its Test sends a fixed sentence, not the user's text.
-  const mustAsk = async (sender: { url?: string }): Promise<boolean> => !sender.url?.startsWith(browser.runtime.getURL('/')) && !(await hasAgreed());
+  const isOurs = (sender: { url?: string }): boolean => !!sender.url?.startsWith(browser.runtime.getURL('/'));
+  const mustAsk = async (sender: { url?: string }): Promise<boolean> => !isOurs(sender) && !(await hasAgreed());
+
+  /** Our page with the notice, one for all bubbles. Its address says which frame to go back to: this worker may be stopped by then. */
+  const openNotice = async (tab: { id?: number; windowId: number; incognito: boolean } | undefined, frame = 0): Promise<void> => {
+    const page = `${browser.runtime.getURL('/options.html')}#consent`;
+    const url = `${page}-${tab?.id}-${frame}`;
+    // Without the "tabs" permission the browser still gives us the addresses of our own pages (measured in Brave 159).
+    const open = (await browser.tabs.query({})).find((t) => (t.pendingUrl || t.url)?.startsWith(page));
+    if (open) await browser.tabs.update(open.id!, { active: true, url });
+    // Our pages do not open in incognito windows: the browser takes a normal one, or makes one, and refuses an opener from another window.
+    const at = open ?? (await browser.tabs.create({ url, ...(tab && !tab.incognito ? { windowId: tab.windowId, openerTabId: tab.id } : {}) }).catch(() => browser.tabs.create({ url })));
+    if (at.windowId !== tab?.windowId) await browser.windows.update(at.windowId!, { focused: true });
+  };
+  let opening: Promise<void> = Promise.resolve();
 
   const engines = new Map<EngineId, Engine>([
     ['google', googlePa], ['google-gtx', googleGtx], ['bing', bing], ['deepl', makeDeepL(() => deeplKey, () => keyBlocked)],
@@ -102,7 +117,7 @@ export default defineBackground(() => {
         return true;
       }
       case 'consent':
-        if (import.meta.env.BROWSER === 'firefox') return false;
+        if (import.meta.env.BROWSER === 'firefox' || !isOurs(sender)) return false;
         agreed = true;
         // not stored (disk full): the user did agree, so it counts until this worker stops, and then the notice comes back
         browser.storage.local.set({ [CONSENT_KEY]: CONSENT_VERSION }).then(() => sendResponse(true), () => sendResponse(true));
@@ -111,7 +126,7 @@ export default defineBackground(() => {
         if (import.meta.env.BROWSER === 'firefox') return false;
         hasAgreed().catch(() => false).then((yes) => {
           sendResponse(yes);
-          if (!yes) void browser.tabs.create({ url: browser.runtime.getURL('/options.html#consent' as '/options.html'), openerTabId: sender.tab?.id });
+          if (!yes) opening = opening.then(() => openNotice(sender.tab, sender.frameId)).catch(() => {});  // one after another: a second press finds the page of the first
         });
         return true;
       case 'openOptions':

@@ -129,11 +129,20 @@ export function summaries(byLocale, listing) {
   return out;
 }
 
-/** The data notice before the first translation is in both halves of the Chrome build; Firefox asks at install and has none of it. */
+/** Chrome: the user agrees on our own page only, below the full notice. In the bubble the page around could get the click. */
+export function consentOnOwnPage(content, options) {
+  const out = [];
+  if (/type:\s*["'`]consent["'`]/.test(content)) out.push('Chrome content.js: sends the consent — no button in the bubble may, a page can hide it and get the click; only Consent in entrypoints/options/main.tsx');
+  if (/\buiConsent\b/.test(content)) out.push('Chrome content.js: has the full notice (uiConsent) — it belongs on our page, next to the button that agrees to it; the bubble has uiAsk');
+  if (!/type:\s*["'`]consent["'`]/.test(options) || !/\buiConsent\b/.test(options)) out.push('Chrome options page: no notice (uiConsent) with a button that sends the consent — nobody could agree');
+  return out;
+}
+
+/** The consent before the first translation is in both halves of the Chrome build; Firefox asks at install and has none of it. */
 export function noticeOnlyInChrome(firefox, chrome) {
   const out = [];
-  for (const [n, js] of Object.entries(chrome)) if (!js.includes('needsConsent')) out.push(`Chrome ${n}: no consent code — the text would be sent without the notice that docs/chrome-listing.md promises (Consent)`);
-  for (const [n, js] of Object.entries(firefox)) if (/needsConsent|uiConsent/.test(js)) out.push(`Firefox ${n}: has code of Chrome's data notice — put it behind import.meta.env.BROWSER !== 'firefox'`);
+  for (const [n, js] of Object.entries(chrome)) if (!js.includes('needsConsent')) out.push(`Chrome ${n}: no consent code — the text would be sent without the consent that docs/chrome-listing.md promises (Consent)`);
+  for (const [n, js] of Object.entries(firefox)) if (/needsConsent|uiConsent|uiAsk/.test(js)) out.push(`Firefox ${n}: has code of Chrome's data notice — put it behind import.meta.env.BROWSER !== 'firefox'`);
   return out;
 }
 
@@ -253,7 +262,9 @@ function run() {
   v.push(...summaries(Object.fromEntries(Object.entries(locales).map(([l, m]) => [l, m.extDescription.message])), readFileSync('docs/chrome-listing.md', 'utf8')));
   const halves = (d) => ({ 'background.js': readFileSync(`.output/${d}/background.js`, 'utf8'), 'content.js': readFileSync(`.output/${d}/content-scripts/content.js`, 'utf8') });
   const options = readdirSync(`${dir}/chunks`).map((n) => readFileSync(`${dir}/chunks/${n}`, 'utf8')).join('\n');
-  v.push(...noticeOnlyInChrome({ ...halves('firefox-mv2'), 'options page': options }, halves('chrome-mv3')));
+  const own = halves('chrome-mv3');
+  v.push(...noticeOnlyInChrome({ ...halves('firefox-mv2'), 'options page': options }, own));
+  v.push(...consentOnOwnPage(own['content.js'], readdirSync('.output/chrome-mv3/chunks').map((n) => readFileSync(`.output/chrome-mv3/chunks/${n}`, 'utf8')).join('\n')));
   v.push(...listedManifest(manifest), ...dataDeclared(manifest, readFileSync(`${dir}/background.js`, 'utf8'), options, readFileSync('docs/privacy-policy.md', 'utf8')));
   v.push(...amoMetadata(JSON.parse(readFileSync('docs/amo-metadata.json', 'utf8')), readFileSync('docs/amo-listing.md', 'utf8'), JSON.parse(readFileSync('package.json', 'utf8')).version));
   let raw;
@@ -305,6 +316,10 @@ function selfTest() {
     ['noticeOnlyInChrome good', noticeOnlyInChrome({ b: 'x' }, { b: 'r.needsConsent' }).length === 0],
     ['noticeOnlyInChrome bad missing', noticeOnlyInChrome({ b: 'x' }, { b: 'x' }).length === 1],
     ['noticeOnlyInChrome bad in Firefox', noticeOnlyInChrome({ b: 't("uiConsent")' }, { b: 'needsConsent' }).length === 1],
+    ['consentOnOwnPage good', consentOnOwnPage('send({type:`askConsent`}),t(`uiAsk`)', 's({type:`consent`}),t(`uiConsent`),t(`uiConsentTitle`)').length === 0],
+    ['consentOnOwnPage bad in the bubble', consentOnOwnPage('send({type:`consent`})', 's({type:`consent`}),t(`uiConsent`)').length === 1],
+    ['consentOnOwnPage bad notice in the bubble', consentOnOwnPage('t(`uiConsent`)', 's({type:`consent`}),t(`uiConsent`)').length === 1],
+    ['consentOnOwnPage bad no notice', consentOnOwnPage('', 's({type:`consent`}),t(`uiConsentTitle`)').length === 1 && consentOnOwnPage('', 't(`uiConsent`)').length === 1],
     ['amoMetadata bad long summary', amo({ summary: { 'en-US': 'S'.repeat(251) } }, `N ${'S'.repeat(251)} D Burbuja 1.0.0`) === 1],
     ['amoMetadata bad URL in summary', amo({ summary: { 'en-US': 'https://x' } }, 'N https://x D Burbuja 1.0.0') === 1],
     ['amoMetadata bad HTML', amo({ description: { 'en-US': '<b>D</b>' } }, 'N S <b>D</b> Burbuja 1.0.0') === 1],

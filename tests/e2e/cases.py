@@ -19,7 +19,7 @@ ALL = ['loads', 'translate_paragraph', 'change_source', 'switch_engine', 'swap',
        'drag_moves', 'drag_stays_put', 'drag_clamped', 'drag_reset_on_new_selection', 'drag_not_from_controls',
        'press_does_not_block_next_icon', 'cancelled_press_does_not_block_next_icon', 'command_reopens_moved', 'command_during_drag', 'drag_keeps_field_focus', 'drag_when_page_stops_mousedown', 'page_drag_after_cut_drag', 'engine_menu_at_once', 'engine_menu_fits',
        'layer_modal', 'layer_clipped', 'layer_popover', 'layer_nested', 'layer_popover_in_dialog', 'layer_fullscreen', 'layer_shadow', 'layer_slotted', 'layer_host_without_slot', 'shadow_text',
-       'layer_root_scaled', 'layer_editable', 'layer_light_dismiss', 'layer_select_all', 'layer_not_selected', 'layer_closed_under_bubble', 'layer_rerendered', 'layer_command', 'later_sibling', 'host_stays_put',
+       'layer_root_scaled', 'layer_editable', 'layer_light_dismiss', 'layer_select_all', 'layer_not_selected', 'layer_closed_under_bubble', 'layer_rerendered', 'layer_nest', 'layer_counter', 'layer_host_removed', 'layer_host_always_removed', 'layer_command', 'later_sibling', 'host_stays_put',
        'our_ui_not_copied', 'lines_copied', 'copy_keeps_bubble', 'our_text_copied', 'copy_button', 'own_ends', 'layer_page_around', 'layer_close_button', 'layer_esc_keyup', 'layer_page_rules', 'layer_scrolled', 'layer_text_around', 'layer_reopened_at_once', 'layer_own_close_event',
        'layer_closed_with_menu', 'layer_form_events', 'layer_in_editor',
        'options_render', 'options_engine_test', 'options_deepl_consent', 'deepl_first_without_consent', 'options_target', 'options_excluded', 'options_shortcut_mode', 'options_light_theme',
@@ -928,6 +928,107 @@ def layer_rerendered(d):
         assert len(hosts(d)) <= 1 and q(d, '[data-testid=panel]') is None, f'{step}: {hosts(d)}'
     open_panel(d, 'pl')
     assert hosts(d) == ['last in html'], hosts(d)
+
+
+def nested_in(d):
+    """The id of the element that our host is a child of."""
+    return js(d, "return document.querySelector('burbuja-ui').parentNode.id")
+
+
+def bubble_at(d, text):
+    triple(d, *[x + 10 for x in rect(d, d.find_element(By.ID, text))[:2]])
+    wait(d, lambda: q(d, '[data-testid=icon]'), 3, 'icon did not appear').click()
+    return wait_result(d)
+
+
+def layer_nest(d):
+    """Where our host goes: the text of the selection; if that has elements in it, the nearest text that is displayed and in no
+    control. A label around the whole dialog is no reason against a text."""
+    link = f'{TEXT[:30]}<a href="#x">{TEXT[30:]}</a>'
+    for what, html, want in (('plain text', f'<p id="top">1</p><p id="box-t">{TEXT}</p><p id="next">Next</p>', 'box-t'),
+                             ('a link in the text', f'<p id="top">1</p><p id="box-t">{link}</p><p id="next">Next</p>', 'next'),
+                             ('hidden text beside it', f'<p id="box-t">{link}</p><p id="off" style="display:none">Off</p><p id="next">Next</p>', 'next'),
+                             ('only buttons after it', f'<p id="top">1</p><div><p id="near">Near</p><p id="box-t">{link}</p></div><button>OK</button>', 'near')):
+        for around in ('', 'label'):
+            layers_with(d, f'<{around or "div"}><dialog id="box">{html}</dialog></{around or "div"}>', '#box { height: 200px }')
+            js(d, "$('box').showModal()")
+            triple(d, *[x + 10 for x in rect(d, d.find_element(By.ID, 'box-t'))[:2]])
+            wait(d, lambda: q(d, '[data-testid=icon]'), 3, 'icon did not appear')
+            assert nested_in(d) == want, f'{what}, in a {around or "div"}: our host is in {nested_in(d)!r}, not in {want!r}'
+
+
+def layer_counter(d):
+    """A counter at the top of the dialog is written again and again: neither the icon nor the bubble goes away."""
+    layers_with(d, f'<dialog id="box"><p id="top">0</p><p id="box-t">{TEXT[:30]}<a href="#x">{TEXT[30:]}</a></p><button>OK</button></dialog>')
+    js(d, "$('box').showModal(); let n = 0; setInterval(() => { $('top').textContent = ++n; }, 200)")
+    triple(d, *[x + 10 for x in rect(d, d.find_element(By.ID, 'box-t'))[:2]])
+    icon = wait(d, lambda: q(d, '[data-testid=icon]'), 3, 'icon did not appear')
+    time.sleep(0.7)
+    assert q(d, '[data-testid=icon]'), 'the icon went away with the counter'
+    icon.click()
+    wait_result(d)
+    time.sleep(1.5)
+    assert q(d, '[data-testid=out]'), 'the bubble went away with the counter'
+    close_bubble(d)
+    at_home(d)
+
+
+def layer_host_removed(d):
+    """The page writes the element again that our host is in, twice, and once in the middle of a drag: the answer, the place, the
+    scrolled text and the focus stay, nothing pops up again, and the page hears of no error."""
+    layers_with(d, f'<dialog id="box"><p id="box-t">{TEXT[:30]}<a href="#x">{TEXT[30:]}</a></p><p id="next">Next</p><p id="more">More</p></dialog>', '#box { height: 200px }')
+    js(d, "$('box').showModal(); window.errors = []; addEventListener('error', (e) => errors.push(e.message))")
+    out = bubble_at(d, 'box-t')
+    d.execute_script("arguments[0].append(' word'.repeat(2000)); arguments[0].parentNode.scrollTop = 300", out)
+    time.sleep(0.3)
+    drag_by(d, bar_point(d), 80, 60)
+    d.execute_script("window.popped = []; arguments[0].getRootNode().addEventListener('animationstart', (e) => popped.push(e.animationName))", out)
+    q(d, '[data-testid=listen]').click()
+    wait(d, lambda: d.execute_script('return document.documentElement.dataset.burbujaTts'), msg='no answer to listen')
+    state = lambda: (box(d), len(out.text), round(d.execute_script('return arguments[0].scrollTop', q(d, '.body'))), d.execute_script('return arguments[0].getRootNode().activeElement?.dataset.testid', out))
+    before = state()
+    assert before[2:] == (300, 'listen'), before
+    for want in ('more', 'box'):
+        was = nested_in(d)
+        js(d, "$(arguments[0]).textContent = 'Again'", was)
+        time.sleep(0.2)
+        assert q(d, '[data-testid=panel]'), f'closed with what the page wrote in {was!r}'
+        if want == 'more' and d.name != 'firefox':  # headless Zen plays nothing
+            assert 'on' in q(d, '[data-testid=listen]').get_attribute('class').split(), 'the voice stopped'
+        assert state() == before, f'{state()}, before {before}'
+        assert nested_in(d) == want, f'our host is in {nested_in(d)!r} after {was!r}, not in {want!r}'
+        time.sleep(1)
+    p = bar_point(d)
+    press_drag(d, p, (p[0] + 40, p[1] + 40), release=False)
+    at = box(d)
+    js(d, "document.querySelector('burbuja-ui').remove()")
+    time.sleep(0.2)
+    assert q(d, '[data-testid=panel]'), 'closed in the middle of a drag'
+    a = ActionBuilder(d)
+    a.pointer_action.pointer_up()
+    a.pointer_action.move_to_location(int(p[0]) + 60, int(p[1]) + 40)
+    a.pointer_action.move_to_location(int(p[0]) + 120, int(p[1]) + 45)
+    a.perform()
+    assert near(box(d), at), f'the bubble follows the pointer without a button: {at} -> {box(d)}'
+    assert js(d, 'return popped') == [] and js(d, 'return errors') == [], (js(d, 'return popped'), js(d, 'return errors'))
+    click_middle(d, '[data-testid=copy]')
+    wait(d, lambda: q(d, '.toast'), 3, 'a click on Copy does nothing')
+    close_bubble(d)
+    at_home(d)
+
+
+def layer_host_always_removed(d):
+    """A page that takes out whatever it did not put into its dialog, at once or a moment later: the bubble goes, there is no fight."""
+    for what, sweep in (('at once', "new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) take(n); }).observe($('box'), { childList: true, subtree: true })"),
+                        ('a moment later', "setInterval(() => take(document.querySelector('dialog burbuja-ui')), 60)")):
+        layers_with(d, f'<dialog id="box"><p id="box-t">{TEXT}</p></dialog>')
+        js(d, "$('box').showModal(); window.taken = 0")
+        bubble_at(d, 'box-t')
+        js(d, f"const take = (n) => {{ if (n?.localName === 'burbuja-ui') {{ window.taken++; n.remove(); }} }}; {sweep}; document.querySelector('burbuja-ui').remove()")
+        wait(d, lambda: q(d, '[data-testid=panel]') is None, 3, f'{what}: the bubble stays')
+        time.sleep(1)
+        assert 1 <= js(d, 'return window.taken') <= 3, f'{what}: put back {js(d, "return window.taken")} times'
+        at_home(d)
 
 
 def layer_command(d):

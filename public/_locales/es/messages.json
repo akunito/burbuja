@@ -66,6 +66,15 @@
   "uiRetry": {
     "message": "Reintentar"
   },
+  "uiAsk": {
+    "message": "Este texto aún no se ha enviado. Antes, Burbuja necesita tu visto bueno sobre adónde va el texto que seleccionas. La pregunta se abre en su propia pestaña."
+  },
+  "uiAskOpen": {
+    "message": "Leer y decidir"
+  },
+  "uiConsentTitle": {
+    "message": "Antes de la primera traducción"
+  },
   "uiConsent": {
     "message": "Para traducir, Burbuja envía el texto que seleccionas a los motores activados en los ajustes: Google, Microsoft Bing y, con tu propia clave, DeepL. Escuchar usa también la voz de Google. El desarrollador no recibe nada."
   },

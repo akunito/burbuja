@@ -10,12 +10,12 @@ import { fromBase64 } from '../../src/tts';
 import type { EngineId } from '../../src/engines/types';
 import { uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
-import type { CommandMsg, ToBackground, TranslateReply, TtsReply } from '../../src/messages';
-import { focusedModal, frame, hostExcluded, layerOf, nest, pageHost, pickSelection, type Picked } from '../../src/selection';
+import type { ToBackground, ToContent, TranslateReply, TtsReply } from '../../src/messages';
+import { OPEN, focusedModal, frame, hostExcluded, layerOf, nest, pageHost, pickSelection, type Picked } from '../../src/selection';
 import { type Settings, enabledEngines, liveSettings } from '../../src/settings';
 import { type Actions, App, type PanelState, type ViewState } from './App';
 import css from './bubble.css?inline';
-import noticeCss from './notice.css?inline';
+import askCss from './ask.css?inline';
 
 const ICON_SIZE = 28;
 const ICON_TTL_MS = 4000;
@@ -64,6 +64,15 @@ export default defineContentScript({
     let reqId = 0;
     // BUR-19: the page's open dialog, popover or fullscreen element that our host is inside of, while icon or bubble are there.
     let layer: Element | undefined;
+    /** The text of the page that icon or bubble are for, while they are in a layer. */
+    let spot: Node | undefined;
+    /** Elements that the page wrote again with our host in them; when that was last, and how often without a second in between. */
+    const lost = new WeakSet<Node>();
+    let lostAt = 0, losses = 0;
+    let parent: Node | undefined;
+    /** Our element with the focus, and how far the text of the bubble is scrolled: both are gone as soon as our host is out of the page. */
+    let held: HTMLElement | undefined;
+    let scrolled = 0;
     // The next two frames may bring a scroll event of our own making.
     let settling = false;
     let copying = false;
@@ -94,14 +103,14 @@ export default defineContentScript({
         anchor: document.documentElement,
         append: 'last',
         mode: SHADOW_MODE,
-        css: import.meta.env.BROWSER === 'firefox' ? css : css + noticeCss,
+        css: import.meta.env.BROWSER === 'firefox' ? css : css + askCss,
         isolateEvents: true,
         onMount(container, shadow, host) {
           // The user begins to select in the bubble itself. The page's selection goes first, as with any press on text: where it runs over
           // our host, Chromium takes a press on our words for one on selected text and starts no new selection.
           shadow.addEventListener('pointerdown', (e) => {
             const at = e.target as Element;
-            if (container.classList.contains('own') || !at.closest('.body') || at.closest('a,button')) return;
+            if (container.classList.contains('own') || !at.closest('.body') || at.closest('button')) return;
             document.getSelection()?.removeAllRanges();
             container.classList.add('own');
           });
@@ -113,10 +122,14 @@ export default defineContentScript({
             shadow.addEventListener(t, (e) => { if (e === began) e.stopPropagation(); began = undefined; }, { passive: true });
           }
           // A label, a summary or a link around the page's dialog acts on our clicks also when it does not hear of them.
-          for (const t of ['click', 'auxclick']) shadow.addEventListener(t, (e) => { if (layer && !(e.target as Element).closest('a')) e.preventDefault(); }, { capture: true });
+          for (const t of ['click', 'auxclick']) shadow.addEventListener(t, (e) => { if (layer) e.preventDefault(); }, { capture: true });
           // Not displayed any more: the layer (or one around it) was closed or removed, or only our host was. One observer for all of
-          // these, as there is no event for the last two.
-          new ResizeObserver(() => { if (layer && !copying && !host.getClientRects().length) actions.close(); }).observe(host);
+          // these, as there is no event for the last two. It comes before the paint: a host put back here was never gone on screen.
+          new ResizeObserver(() => { if (layer && !copying && !host.getClientRects().length && !putBack()) actions.close(); }).observe(host);
+          shadow.addEventListener('focusin', (e) => { held = e.target as HTMLElement; });
+          // Chromium still tells of the focus that a removed element takes with it, before the removal: seen from the next microtask.
+          shadow.addEventListener('focusout', () => queueMicrotask(() => { if (host.isConnected) held = shadow.activeElement as HTMLElement | null ?? undefined; }));
+          shadow.addEventListener('scroll', (e) => { if ((e.target as Element).className === 'body') scrolled = (e.target as Element).scrollTop; }, { capture: true, passive: true });
           container.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); actions.close(); } });
           return container;
         },
@@ -142,26 +155,27 @@ export default defineContentScript({
      * under a dialog). Otherwise last in <html>: of two elements with the highest z-index the later one is on top.
      * Only when icon or bubble appear: a move restarts their animation and ends a drag.
      */
-    const seat = (n?: Node) => {
+    const seat = (n?: Node, to = n && (layerOf(n) ?? focusedModal())) => {
       const { shadowHost: host, shadow, uiContainer } = ui!;
       const page = document.documentElement;
-      const around = n && layerOf(n);
-      const to = around ?? (n && focusedModal());
       // own: Chromium's document reports a selection in a shadow root of the page as none, see selectionchange below
       uiContainer.classList.remove('own', 'still');
+      spot = to && n;
       if (layer === to && (to ? host.matches(':popover-open') : host === page.lastElementChild)) return;
-      const focused = shadow.activeElement as HTMLElement | null;
+      // held: only when we were taken out, and not if the page has put the focus somewhere itself
+      const focused = shadow.activeElement as HTMLElement | null ?? (document.activeElement === document.body ? held : undefined);
       setLayer(to);
       host.removeAttribute('popover');
       // to.shadowRoot: a child of an element with a shadow root is displayed only where that has a slot for it
-      if (!to || ![nest(to, around ? n! : to), to.shadowRoot ?? to].some((parent) => {
-        if (!parent) return false;
-        parent.append(host);
+      if (!to || ![nest(to, layerOf(n) === to ? n! : to, lost), to.shadowRoot ?? to].some((place) => {
+        if (!place) return false;
+        (parent = place).append(host);
         host.setAttribute('popover', 'manual');
         try { host.showPopover(); } catch { /* removed or closed by the page's own beforetoggle listener */ }
         return host.matches(':popover-open') && host.getClientRects().length;
       })) {
         setLayer();
+        parent = spot = undefined;
         host.removeAttribute('popover');
         page.append(host);
       }
@@ -170,6 +184,26 @@ export default defineContentScript({
         requestAnimationFrame(() => requestAnimationFrame(() => { settling = false; }));
       }
       focused?.focus({ preventScroll: true });
+    };
+    /**
+     * The page wrote an element again that our host was in, but neither closed its layer nor took away the text that we are for: back
+     * into the layer, elsewhere, with all that is shown. After three times in a row that page takes out whatever is not its own.
+     */
+    const putBack = (): boolean => {
+      const now = performance.now();
+      if (ui!.shadowHost.isConnected || !spot?.isConnected || !layer!.isConnected || !layer!.matches(OPEN) || !layer!.getClientRects().length) return false;
+      losses = now - lostAt < 1000 ? losses + 1 : 1;
+      lostAt = now;
+      if (losses > 3) return false;
+      if (parent) lost.add(parent);
+      const top = scrolled;
+      seat(spot, layer);
+      ui!.uiContainer.classList.add('still');
+      const body = ui!.shadow.querySelector('.body');
+      if (body) body.scrollTop = top;
+      // A page that takes our host out again at once: the observer sees no change then, as nothing was shown in between.
+      requestAnimationFrame(() => { if (layer && !copying && !ui!.shadowHost.getClientRects().length) actions.close(); });
+      return !!layer;
     };
     /** Out of the page's layer as soon as nothing of us is shown there. */
     const leave = () => { if (layer && !view.panel && !view.icon) seat(); };
@@ -316,37 +350,23 @@ export default defineContentScript({
         paint();
         leave();
       },
-      agree(seen) {
+      ask() {
         const p = view.panel;
-        const run = p?.refused;
-        if (import.meta.env.BROWSER === 'firefox' || !p || !run) return;
-        if (!seen) {  // asked again in a tab of ours, where no page can cover it; true: the user has agreed there already
-          askedElsewhere = p;
-          send<boolean>({ type: 'askConsent' }).then((agreed) => { if (agreed && view.panel === p) run(); }, () => {});
-          return;
-        }
-        const id = ++reqId;
-        p.refused = undefined;  // at once: a double click must not run it twice
-        p.loading = true;
-        paint();
-        send({ type: 'consent' }).then(() => { if (id === reqId && view.panel === p) run(); }, () => {
-          if (id !== reqId || view.panel !== p) return;
-          p.loading = false;
-          p.refused = run;
-          paint();
-        });
+        if (import.meta.env.BROWSER === 'firefox' || !p?.refused) return;
+        p.asked = true;
+        send<boolean>({ type: 'askConsent' }).then((yes) => { if (yes && view.panel === p) agreed(); }, () => {});
       },
       settings() { if (!ctx.isInvalid) void send({ type: 'openOptions' }); },
     };
 
-    let askedElsewhere: PanelState | undefined;
-    if (import.meta.env.BROWSER !== 'firefox') {
-      ctx.addEventListener(document, 'visibilitychange', () => {
-        if (document.hidden || !askedElsewhere || askedElsewhere !== view.panel) return;
-        askedElsewhere = undefined;
-        view.panel.refused?.();
-      });
-    }
+    /** The user has agreed on our page: the bubble that asked goes on, any other one waits for its button. */
+    const agreed = () => {
+      const p = view.panel, run = p?.refused;
+      if (!p?.asked || !run) return;
+      p.asked = p.refused = undefined;  // once
+      p.loading = true;
+      run();
+    };
 
     const inOurUi = (e: Event) => !!ui && e.composedPath().includes(ui.shadowHost);
 
@@ -443,7 +463,8 @@ export default defineContentScript({
     ctx.addEventListener(window, 'scroll', () => { if (view.icon && !view.panel && !settling) hideIcon(); }, { capture: true, passive: true });
 
     browser.runtime.onMessage.addListener((raw: unknown) => {
-      const m = raw as CommandMsg;
+      const m = raw as ToContent;
+      if (import.meta.env.BROWSER !== 'firefox' && m?.type === 'agreed') return agreed();
       if (m?.type !== 'command' || m.name !== 'translate-selection') return;
       void settings.load().then((s) => {
         if (hostExcluded(pageHost(), s.excludedHosts)) return;

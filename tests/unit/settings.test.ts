@@ -116,6 +116,47 @@ describe('editSettings', () => {
     set.mockRestore();
     vi.useRealTimers();
   });
+  it('refused, and with what another tab stored meanwhile it is too long: that change is given up, the others are stored', async () => {
+    vi.useFakeTimers();
+    const waits: boolean[] = [];
+    const shown: string[] = [];
+    const edit = editSettings((s) => shown.push(`${s.targetLang}|${s.excludedHosts.length}`), (on) => waits.push(on));
+    await edit.load();
+    const hosts = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}${String(i).padStart(4, '0')}.example.com`);
+    const set = vi.spyOn(fakeBrowser.storage.sync, 'set').mockRejectedValue(new Error('This request exceeds the MAX_WRITE_OPERATIONS_PER_MINUTE quota.'));
+    const ends: unknown[] = [];
+    const end = (p: Promise<void>) => { p.then(() => ends.push('stored'), (e) => ends.push(e)); };
+    end(edit.save((s) => ({ excludedHosts: [...s.excludedHosts, ...hosts('mine', 100)] })));
+    end(edit.save(() => ({ targetLang: 'fr' })));
+    await vi.advanceTimersByTimeAsync(1000);
+    set.mockRestore();
+    await saveSettings({ ...DEFAULTS, excludedHosts: hosts('other', 300) });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(ends).toHaveLength(2);
+    expect(ends).toContain('stored');
+    expect(ends.find((e) => e !== 'stored')).toBeInstanceOf(TooLong);
+    expect(await stored()).toMatchObject({ targetLang: 'fr', excludedHosts: hosts('other', 300) });
+    expect([shown.at(-1), waits]).toEqual(['fr|300', [true, false]]);
+    vi.useRealTimers();
+  });
+  it('a refused change that a later write has stored already is not written once more, over what another tab changed by then', async () => {
+    vi.useFakeTimers();
+    const waits: boolean[] = [];
+    const edit = editSettings(() => {}, (on) => waits.push(on));
+    await edit.load();
+    const refuse = vi.spyOn(fakeBrowser.storage.sync, 'set').mockRejectedValueOnce(new Error('quota'));
+    const saves = [edit.save(() => ({ targetLang: 'fr' })), edit.save(() => ({ targetLang: 'de' }))];
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await stored()).toMatchObject({ targetLang: 'de' });
+    refuse.mockRestore();
+    const set = vi.spyOn(fakeBrowser.storage.sync, 'set');
+    await vi.advanceTimersByTimeAsync(20_000);
+    await Promise.all(saves);
+    expect(set).not.toHaveBeenCalled();
+    expect(waits).toEqual([true, false]);
+    set.mockRestore();
+    vi.useRealTimers();
+  });
   it('a change too long to be stored is refused at once: nothing written, the old value stays, the next change works', async () => {
     const shown: number[] = [];
     const edit = editSettings((s) => shown.push(s.excludedHosts.length));

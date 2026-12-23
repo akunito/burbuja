@@ -19,7 +19,7 @@ TEXTS = ('Dzień dobry', 'jak się masz', 'Buenos días', 'Dobranoc', 'Dziękuj�
 FIREFOX_ONLY = ['shortcut_key_zen', 'copied_text']
 ALL = ['nothing_on_disk', 'excluded_everywhere', 'frames', 'settings_obeyed', 'target_in_bubble', 'second_language', 'late_answer', 'retry_then_second_google',
        'google_hangs_icon_goes', 'switched_off_not_asked', 'icon_follows', 'made_up_events', 'gear', 'theme_system', 'bubble_at_the_edges',
-       'number_held', 'number_left_at_once', 'clicks_left_at_once', 'save_refused', 'save_too_long', *FIREFOX_ONLY]
+       'number_held', 'number_left_at_once', 'clicks_left_at_once', 'save_refused', 'key_saved_while_refused', 'save_too_long', *FIREFOX_ONLY]
 
 
 # --- done otherwise in Chrome
@@ -373,7 +373,8 @@ def alert(d):
 
 
 def stored(d):
-    return ext_eval(d, 'return (await browser.storage.sync.get("settings")).settings')
+    """{} in a profile where nothing was ever saved."""
+    return ext_eval(d, 'return (await browser.storage.sync.get("settings")).settings') or {}
 
 
 def number_held(d):
@@ -443,7 +444,7 @@ def save_refused(d):
         on_screen = lambda: (value(d, '#excl'), opt(d, '#en-bing').is_selected(), opt(d, '#en-google').is_selected(), value(d, '#target'))
         want = ('mine.example', False, True, 'fr')
         assert on_screen() == want and alert(d), f'on screen {on_screen()}'
-        assert not (stored(d) or {}).get('excludedHosts'), 'stored: nothing tested'
+        assert not stored(d).get('excludedHosts'), 'stored: nothing tested'
         refuse_saves(d, False)
         wait(d, lambda: not alert(d), 6, 'the message stays')
         s = stored(d)
@@ -451,6 +452,30 @@ def save_refused(d):
         assert got == (['mine.example'], False, True, 'fr') and on_screen() == want, f'stored {got}, on screen {on_screen()}'
     finally:
         ext_eval(d, 'await browser.storage.sync.set({ settings: {} })')
+
+
+def key_saved_while_refused(d):
+    """The DeepL key is stored elsewhere than the settings: saving it says nothing about those, their warning stays until they are stored."""
+    base.goto_options(d)
+    try:
+        refuse_saves(d, True)
+        opt(d, '#dict').click()
+        wait(d, lambda: 'Not saved yet' in alert(d), 1, 'a change that was not stored, and no message')
+        ext_eval(d, "await browser.storage.local.set({ deeplKey: 'old-key:fx' })")
+        wait(d, lambda: value(d, '#deepl') == 'old-key:fx', 2, 'the key does not arrive')
+        opt(d, '#deepl').send_keys(Keys.CONTROL, 'a')
+        opt(d, '#deepl').send_keys(Keys.DELETE)  # an empty key needs no permission in Zen
+        opt(d, '#deepl-save').click()
+        wait(d, lambda: not opt(d, '#deepl-save').is_enabled(), 2, 'the key is not saved')
+        time.sleep(0.2)
+        assert 'Not saved yet' in alert(d), f'the warning is gone: {alert(d)!r}'
+        assert stored(d).get('showDict') is not False, 'stored: nothing tested'
+        refuse_saves(d, False)
+        wait(d, lambda: not alert(d), 6, 'the message stays')
+        assert stored(d)['showDict'] is False
+    finally:
+        refuse_saves(d, False)
+        ext_eval(d, "await browser.storage.local.set({ deeplKey: '' }); await browser.storage.sync.set({ settings: {} })")
 
 
 def save_too_long(d):

@@ -66,6 +66,15 @@
   "uiRetry": {
     "message": "Try again"
   },
+  "uiAsk": {
+    "message": "This text has not been sent yet. Burbuja first needs your OK on where the text you select goes. The question opens in its own tab."
+  },
+  "uiAskOpen": {
+    "message": "Read and decide"
+  },
+  "uiConsentTitle": {
+    "message": "Before the first translation"
+  },
   "uiConsent": {
     "message": "To translate, Burbuja sends the text you select to the engines enabled in the settings: Google, Microsoft Bing and, with your own key, DeepL. Listen also uses Google's voice. The developer receives nothing."
   },

@@ -66,6 +66,15 @@
   "uiRetry": {
     "message": "Spróbuj ponownie"
   },
+  "uiAsk": {
+    "message": "Ten tekst nie został jeszcze wysłany. Burbuja najpierw potrzebuje Twojej zgody na to, dokąd trafia zaznaczony tekst. Pytanie otworzy się w osobnej karcie."
+  },
+  "uiAskOpen": {
+    "message": "Przeczytaj i zdecyduj"
+  },
+  "uiConsentTitle": {
+    "message": "Przed pierwszym tłumaczeniem"
+  },
   "uiConsent": {
     "message": "Aby tłumaczyć, Burbuja wysyła zaznaczony tekst do silników włączonych w ustawieniach: Google, Microsoft Bing i, z Twoim kluczem, DeepL. Odsłuch używa też głosu Google. Autor nic nie otrzymuje."
   },

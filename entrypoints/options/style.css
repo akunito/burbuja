@@ -34,9 +34,12 @@ button:disabled { opacity: .4; cursor: default; }
 .ok { color: var(--ok); } .bad { color: var(--bad); }
 .icon-btn { width: 34px; padding: 6px 0; }
 .key { display: flex; gap: 8px; }
-#consent { border-color: var(--accent); }
+#consent { border: 2px solid var(--accent); padding-bottom: 18px; outline: none; }
+#consent h2 { font-size: 18px; text-transform: none; letter-spacing: 0; color: inherit; }
+#consent p { margin: 0 0 12px; }
+#consent .key { flex-wrap: wrap; margin: 16px 0 0; }
 #consent a { color: var(--accent); }
-.agree { background: var(--accent); color: var(--bg); }
+.agree { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
 .key input { flex: 1; font-family: ui-monospace, monospace; }
 .radios { display: flex; gap: 16px; flex-wrap: wrap; }
 .radios.stack { flex-direction: column; gap: 6px; }

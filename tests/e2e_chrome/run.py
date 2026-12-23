@@ -50,12 +50,12 @@ def driver(args=(), log='brave.log', updates=False, lang='en-US'):
     return Brave(os.environ['BROWSER_BIN'], [f'--lang={lang}', '--disable-sync', f'--ignore-certificate-errors-spki-list={SPKI}', *offline, *args], prefs, f'{OUT}/{log}', env={'LANGUAGE': lang})
 
 
-def load_extension(d):
-    return d.cdp('Extensions.loadUnpacked', {'path': EXT}, browser=True)['id']
+def load_extension(d, incognito=False):
+    return d.cdp('Extensions.loadUnpacked', {'path': EXT, 'enableInIncognito': incognito}, browser=True)['id']
 
 
 def give_consent(d, ext_id):
-    """What the button of the data notice stores: without it the bubble shows the notice instead of a translation."""
+    """What the button on our page stores: without it the bubble asks instead of translating."""
     d.get(f'chrome-extension://{ext_id}/options.html')
     d.main_world('chrome.storage.local.set({ consent: 1 })')
 
