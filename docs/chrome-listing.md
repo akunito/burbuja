@@ -1,0 +1,247 @@
+# Chrome Web Store listing
+
+Everything the Chrome Web Store needs for Burbuja, which Brave and the other Chromium browsers install from too. Nothing has been submitted yet. The Firefox side is in [`amo-listing.md`](amo-listing.md); both stores link to the same [`privacy-policy.md`](privacy-policy.md). Facts about the store were read in Google's documentation on 2026-12-23 and carry their link; what could not be confirmed there is marked *(not confirmed)*.
+
+## Before the first submission
+
+The listing must be true for the package that is uploaded. Still open in the code:
+
+- [ ] **Notice before the first translation.** Firefox shows at install that the selected text is shared; Chrome does not. See [Consent](#consent).
+- [ ] **`minimum_chrome_version`.** The code needs Chrome 116 (`AbortSignal.any`) and reports timeouts correctly from 124.
+- [ ] **Summary.** It comes from `extDescription` in the package, not from the dashboard; the proposed text is below.
+- [ ] **Images.** The pictures in `docs/screenshots/` do not have the sizes that Chrome accepts.
+
+The Chrome build uses Alt+Shift+Y, not Alt+Shift+T: that one is [Chrome's own shortcut to the toolbar](https://support.google.com/chrome/answer/157179), and an extension that suggests it is installed with no shortcut at all (measured on Brave 159, Linux). The package must say Alt+Shift+Y, or the texts below are wrong.
+
+## By hand, by the owner
+
+Only the owner can do these: they need the account, money or a legal statement.
+
+1. **Choose the Google account.** Its email [cannot be changed later](https://developer.chrome.com/docs/webstore/register) and receives every warning and rejection. Google suggests an account used only for this.
+2. **Turn on 2-Step Verification** in that account: [required to publish and to update](https://developer.chrome.com/docs/webstore/program-policies/two-step-verification).
+3. **Register** in the [developer dashboard](https://chrome.google.com/webstore/devconsole): accept the agreement and pay the [one-time fee](https://developer.chrome.com/docs/webstore/register) ([5 US dollars in 2020](https://blog.chromium.org/2020/03/new-developer-dashboard-and.html); the current page names no amount).
+4. **Account page**: publisher name (public) and contact email (public), then open the [verification link](https://developer.chrome.com/docs/webstore/set-up-account) sent to that email. A postal address is needed only for items that sell something; Burbuja does not.
+5. **Trader or non-trader** ([EU rule](https://developer.chrome.com/docs/webstore/program-policies/trader-disclosure)): the owner declares it and answers for it. A trader's identity is checked and shown in the store; the page of a non-trader says that EU consumer rights do not apply to the contract.
+6. **Add new item** and upload the zip. The API [cannot create an item](https://developer.chrome.com/docs/webstore/using-api), so the first upload is always by hand.
+7. **Store listing**, **Privacy**, **Distribution** and **Test instructions**: paste what is below.
+8. **Submit for review** with automatic publishing [unticked](https://developer.chrome.com/docs/webstore/publish). After the approval there are 30 days to press *Publish*; later it becomes a draft again and needs another review.
+9. **After publishing**: install from the store page in Chrome and in Brave, and add the link to the README.
+
+## Scriptable
+
+- **The package**: `./scripts/npx wxt zip -b chrome` writes `.output/burbuja-<version>-chrome.zip` with `manifest.json` in its root. Run `scripts/gate` first. There is no release script for Chrome yet.
+- **Later versions**: the [Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api) uploads a package, submits it, reads the review status and cancels a submission. It needs a Google Cloud project with the API enabled and either an OAuth client or a [service account](https://developer.chrome.com/docs/webstore/service-accounts) added in the dashboard (one per publisher).
+- **Not through the API**: creating the item. The guide has no call for the listing texts, the images, the privacy answers or the visibility either; after changing the visibility in the dashboard, that version has to be published by hand once.
+
+## Fields
+
+| Field | Value | Limit |
+|---|---|---|
+| Name | Burbuja, from `extName` in the package | [75 characters](https://developer.chrome.com/docs/extensions/reference/manifest/name) |
+| Summary | from `extDescription` in the package, below | [132 characters](https://developer.chrome.com/docs/extensions/reference/manifest/description), plain text |
+| Description | below, once per language | plain text; 16,000 characters *(not confirmed)* |
+| Category | Tools (the one Simple Translate uses) | one |
+| Languages | English and Spanish; Polish is in the package too, so the dashboard will offer it: use the English text if it insists | [the `_locales` of the package](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) |
+| Homepage | https://github.com/akunito/burbuja | |
+| Support URL | https://github.com/akunito/burbuja/issues | |
+| Official URL | none (needs a site verified in Search Console) | |
+| Mature content | no | |
+| Privacy policy | https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md | must be the public `main` version before submitting |
+| Visibility | Public | [the same review](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution) for public, unlisted and private |
+| Regions | all | |
+| Payments | free, nothing to buy | |
+
+The name and the summary are locked after the upload: a change means a new version.
+
+## English
+
+### Summary (`extDescription`)
+
+```text
+Select text and read its translation in a bubble. The text goes to Google, Bing or DeepL, only when you ask. No account.
+```
+
+### Description
+
+```text
+Burbuja translates the text you select, where you are reading it. A small bubble opens next to the text and closes with Esc or a click outside.
+
+WHAT IS SENT, AND TO WHOM
+When you ask for a translation, the text you selected and the two languages are sent to a translation engine: Google Translate™, Microsoft Bing or DeepL. If one fails, the text goes to the next one. When you press listen, the translation is sent to Google's text-to-speech, or read by your browser's own voices if you switch both Google engines off (some browser voices are online ones). Nothing is sent before you ask, and the address of the page is never sent. The developer receives nothing: there is no server, no account and no telemetry.
+
+HOW TO USE
+- Select text on a web page and click the small icon that appears. Reload the tabs that were already open when you installed Burbuja.
+- Or press Alt+Shift+Y. You can change the shortcut in chrome://extensions/shortcuts
+- The source language is detected; change it, or the target language, in the bubble.
+- Swap translates the result back. Select a single word to also see its dictionary meanings.
+- Listen to the translation or copy it with one click.
+- Drag the bubble by its top bar or its footer if it covers something.
+
+ENGINES
+The engines are tried in order until one answers. The bubble shows which one it was, and you can translate the text again with another. In the options you can enable, reorder and test them. DeepL is optional and needs your own API key, which is kept on your device and sent only to DeepL. The other engines are free, unofficial endpoints, so one of them can stop working without notice.
+
+OPTIONS
+Target language (your browser's by default) and a second language for text that is already in it; dark, light or system theme; icon or keyboard shortcut only; excluded sites; maximum selection length; dictionary on or off. The interface is in English, Spanish and Polish.
+
+WHY IT ASKS FOR ACCESS TO ALL SITES
+You can select text on any site, so Burbuja has to be there to show its icon. It reads the selection, not the rest of the page. Browser pages and the Chrome Web Store do not allow extensions.
+
+Privacy policy: https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md
+Open source (MPL-2.0): https://github.com/akunito/burbuja
+
+Burbuja is not affiliated with Google, Microsoft or DeepL. Google Translate is a trademark of Google LLC. Use of this trademark is subject to Google Permissions.
+```
+
+## Español
+
+### Resumen (`extDescription`)
+
+```text
+Selecciona texto y lee su traducción en una burbuja. El texto va a Google, Bing o DeepL, solo cuando lo pides. Sin cuenta.
+```
+
+### Descripción
+
+```text
+Burbuja traduce el texto que seleccionas, donde lo estás leyendo. Se abre una pequeña burbuja junto al texto y se cierra con Esc o con un clic fuera.
+
+QUÉ SE ENVÍA Y A QUIÉN
+Cuando pides una traducción, el texto seleccionado y los dos idiomas se envían a un motor de traducción: Google Translate™, Microsoft Bing o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción se envía a la voz de Google, o la leen las voces de tu navegador si desactivas los dos motores de Google (algunas voces del navegador son en línea). No se envía nada antes de que lo pidas, y nunca se envía la dirección de la página. El desarrollador no recibe nada: no hay servidor, ni cuenta, ni telemetría.
+
+CÓMO SE USA
+- Selecciona texto en una página web y pulsa el pequeño icono que aparece. Recarga las pestañas que ya estaban abiertas al instalar Burbuja.
+- O pulsa Alt+Mayús+Y. Puedes cambiar el atajo en chrome://extensions/shortcuts
+- El idioma de origen se detecta solo; puedes cambiarlo, o el de destino, en la burbuja.
+- Intercambiar traduce el resultado de vuelta. Selecciona una sola palabra para ver también sus acepciones de diccionario.
+- Escucha la traducción o cópiala con un clic.
+- Arrastra la burbuja por la barra de arriba o por el pie si tapa algo.
+
+MOTORES
+Los motores se prueban en orden hasta que uno responde. La burbuja muestra cuál ha sido, y puedes repetir la traducción con otro. En las opciones puedes activarlos, ordenarlos y probarlos. DeepL es opcional y necesita tu propia clave de API, que se guarda en tu dispositivo y se envía solo a DeepL. Los demás motores son servicios gratuitos y no oficiales, así que alguno puede dejar de funcionar sin aviso.
+
+OPCIONES
+Idioma de destino (por defecto el del navegador) y un segundo idioma para el texto que ya está en él; tema oscuro, claro o del sistema; icono o solo atajo de teclado; sitios excluidos; longitud máxima de la selección; diccionario sí o no. La interfaz está en inglés, español y polaco.
+
+POR QUÉ PIDE ACCESO A TODOS LOS SITIOS
+Puedes seleccionar texto en cualquier sitio, así que Burbuja tiene que estar ahí para mostrar su icono. Lee la selección, no el resto de la página. Las páginas del navegador y Chrome Web Store no permiten extensiones.
+
+Política de privacidad: https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md#español
+Código abierto (MPL-2.0): https://github.com/akunito/burbuja
+
+Burbuja no está afiliada a Google, Microsoft ni DeepL. Google Translate es una marca de Google LLC. El uso de esta marca está sujeto a los permisos de Google.
+```
+
+## Images
+
+| Image | Exact size | State |
+|---|---|---|
+| Store icon | [128×128 PNG: artwork 96×96 and 16 transparent pixels on each side](https://developer.chrome.com/docs/webstore/images) | to make from `assets-src/icon.svg`; `public/icon/128.png` fills the whole square |
+| Screenshots | [1280×800 (or 640×400), 1 to 5, square corners, no padding](https://developer.chrome.com/docs/webstore/images) | to take again with the Chrome build |
+| Small promo tile | 440×280, PNG or JPEG, optional; items without it are listed after those that have it | to make: icon and bubble, no text, no Google brand |
+| Marquee | 1400×560, optional | not needed |
+
+Screenshots, in this order. They are reduced to 640×400 in the store, so zoom the page in. The page behind is the made-up article of the test suite; no logos of other companies. English and Spanish can each have their own set.
+
+1. The bubble over a selected paragraph, dark theme — *Select text and read the translation in a bubble.* / *Selecciona texto y lee la traducción en una burbuja.*
+2. A single word with its dictionary meanings — *A single word also shows its dictionary meanings.* / *Una sola palabra muestra también sus acepciones de diccionario.*
+3. The engine menu open — *See which engine answered and switch to another one.* / *Mira qué motor ha respondido y cambia a otro.*
+4. The light theme — *Dark, light or system theme.* / *Tema oscuro, claro o del sistema.*
+5. The options page, languages and engines — *Languages and engines: enable, order and test them.* / *Idiomas y motores: actívalos, ordénalos y pruébalos.*
+
+The dashboard documentation shows no caption field: the sentences are for the picture itself, if any text is wanted there.
+
+## Privacy tab
+
+### Single purpose
+
+```text
+Burbuja translates the text the user selects on a web page and shows the translation in a small bubble next to it. Listening to the translation, copying it, the dictionary meanings of a single word and the choice of translation engine are all parts of that one function.
+```
+
+### Justification: `storage`
+
+```text
+Keeps the user's settings (languages, engine order, theme, behaviour, excluded sites) in storage.sync and the optional DeepL API key in storage.local, only on the device. No selected text, translation or browsing history is written to storage.
+```
+
+### Justification: host permissions
+
+```text
+Content script on all sites and frames: the user can select text on any site, also inside embedded and about:blank frames, and the icon must appear next to the selection before the user has clicked anything of ours, so activeTab is not enough. The script reads only the current selection and the site's name (to skip the sites the user excluded), shows the icon and draws the bubble. It makes no network requests.
+
+Hosts, used only by the service worker after the user asks for a translation or presses listen:
+translate-pa.googleapis.com, translate.googleapis.com: Google Translate and its fallback.
+translate.google.com: text-to-speech when the user presses listen.
+edge.microsoft.com: Bing, the fallback when Google fails.
+api-free.deepl.com, api.deepl.com: DeepL, only with the user's own API key (free and paid plans have different hosts).
+```
+
+### Remote code
+
+No, I am not using remote code. If a reason is asked for:
+
+```text
+All code is in the package. The replies of the translation services are parsed as JSON or decoded as MP3 audio, never executed.
+```
+
+### Data usage
+
+What leaves the device counts as collected, even though the developer receives nothing. The form must match the code and the privacy policy; [a wrong declaration is a violation of its own](https://developer.chrome.com/docs/webstore/troubleshooting).
+
+| Category | Answer | Why |
+|---|---|---|
+| Website content | **yes** | the selected text goes to the translation engines |
+| Authentication information | **yes** | the optional DeepL API key is stored and sent to DeepL |
+| Personally identifiable information, health, financial, personal communications, location | no | never looked for; they could only be inside a text that the user selects, which is website content |
+| Web history | no | no address or title is stored or sent; the site's name is compared with the excluded list on the device |
+| User activity | no | clicks and keys are only used, on the page, to notice a selection |
+
+Tick the three certifications: the data is not sold, not used for anything unrelated to the single purpose, not used for creditworthiness or lending. All three are true.
+
+## Test instructions
+
+```text
+No account is needed.
+1. Install, then open or reload a page with foreign text, for example https://pl.wikipedia.org/wiki/Krak%C3%B3w (tabs that were already open need a reload).
+2. Select a sentence with the mouse. A small icon appears next to it for 4 seconds. Click it: the bubble shows the translation. Alt+Shift+Y does the same.
+3. In the bubble: change a language, swap, the engine button (translates again with another engine), listen, copy, drag by the top bar. Esc closes it.
+4. The gear opens the options: enable, order and test the engines. If one engine does not answer from your network, the next one does; the button in the bubble names it.
+5. DeepL is optional and needs an API key. Test key: <add it only in the dashboard and revoke it after the review>
+
+Network requests are in the service worker only, after step 2 or when listen or Test is pressed. The code is minified, not obfuscated. Source of this version: https://github.com/akunito/burbuja/tree/v<version>
+```
+
+## Consent
+
+Google's own pages do not agree on where the data notice must be. The [violation guide](https://developer.chrome.com/docs/webstore/troubleshooting) (Purple Nickel) says that a prominent notice in the store listing is enough. The [user data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), question 10, says that it is not: notice and agreement must be inside the extension. The [policy](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) asks for informed consent, and since [August 2026](https://developer.chrome.com/blog/cws-policy-updates-2026) every collection must be disclosed prominently, also the one the extension obviously needs.
+
+The description above opens with what is sent. The icon in the page says only "Translate", so clicking it does not satisfy the strict reading. A notice in the bubble before the first translation satisfies both. When the code has it, add it to the privacy policy, to *What is sent* and to the test instructions.
+
+## If something goes wrong
+
+The review takes [a few days, at times some weeks](https://developer.chrome.com/docs/webstore/review-process); after three weeks, ask developer support. New developers, new extensions and access to all sites get a closer look, and Burbuja is all three. The rejection arrives by email with the name of the violation:
+
+| Violation | Likely reason here | Answer |
+|---|---|---|
+| Purple Potassium, excessive permissions | all sites, or one of the six hosts | appeal with the justification above |
+| Purple Nickel, prominent disclosure | no notice inside the extension | add the notice, new version |
+| Purple Argon, privacy declarations | the data table does not match | correct the Privacy tab |
+| Purple Lithium, privacy policy | the link fails or does not match | correct `main`, submit again |
+| Purple Copper, secure transmission | the selected text is in the address of Google's requests (HTTPS) | explain that Google's main endpoint refuses POST (measured 2026-10-24; not settled for the other two); if that is not accepted, the engine has to go |
+| Yellow Magnesium, does not work | an engine blocked from the reviewer's network, a tab not reloaded | ask for the steps; point to the test instructions |
+| Yellow Zinc, metadata | name or pictures say too little | improve the listing |
+| Red Nickel, Red Potassium, Red Silicon, deceptive | taken for a Google product | point to the "not affiliated" line; remove the brand where asked |
+| Blue Argon, remote code | a reply taken for code | explain that it is parsed as data |
+
+- **Appeal** with the *Appeal* button on the item's page in the dashboard; everything else through the One Stop Support form. Answer once, with facts, and fix only what was asked.
+- **New package**: raise the version. `package.json` has one version for both stores, so a fix only for Chrome also uses up a Firefox number; skipping one there is fine.
+- **Warning on a published version**: usually 7 to 30 days to fix it, then it is taken down.
+- **Google or Microsoft object to the endpoints**: there is no contract with either. Switch the engine off in a new version, or unpublish.
+
+## Updates
+
+1. Same commit, tag and version as Firefox; the version must be [higher than the last one uploaded](https://developer.chrome.com/docs/webstore/update). Pushing the tag submits to addons.mozilla.org, never to Chrome.
+2. Build the zip, load exactly those files in Chrome and Brave, then upload it: dashboard → *Package* → *Upload new package*, or the API.
+3. Compare the Privacy tab, the description and `privacy-policy.md` with the change. A new host or data type goes into all of them and the manifest together, and users must be [told prominently](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements).
+4. Submit. Every update is reviewed; users keep the old version meanwhile. A new permission that shows a warning [disables the extension](https://developer.chrome.com/docs/extensions/develop/concepts/permission-warnings) until the user accepts it.
+5. A bad release: [roll back](https://developer.chrome.com/docs/webstore/rollback) in the dashboard. It publishes the previous version again under a new number, without a review.
