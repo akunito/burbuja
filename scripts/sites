@@ -34,10 +34,10 @@ for engines in canned live; do
   NET=(); [ "$engines" = canned ] && NET=("${CANNED[@]}")
   for b in "${BROWSERS[@]}"; do
     BIN="$ZEN_BIN" LIBS="$ZEN_LIBS"; [ "$b" = brave ] && BIN="$BRAVE_BIN" LIBS="$BRAVE_LIBS"
-    docker run --rm "${NET[@]}" -v /nix:/nix:ro -v "${PWD}:/app:ro" -v "${PWD}/.output/sites:/app/.output/sites" -w /app --user 0:0 \
+    docker run --rm --ulimit core=0 "${NET[@]}" -v /nix:/nix:ro -v "${PWD}:/app:ro" -v "${PWD}/.output/sites:/app/.output/sites" -w /app --user 0:0 \
       --memory 6g --cpus 4 --shm-size 2g -e E2E_ENGINES="$([ "$engines" = live ] && echo live || echo replay)" -e BROWSER_BIN="$BIN" -e MOZ_HEADLESS=1 \
       -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e LD_LIBRARY_PATH="$LIBS" burbuja-e2e \
       sh -c 'E2E_SPKI=$(openssl x509 -in /etc/burbuja-e2e/cert.pem -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64) exec python -u -m tests.sites.run "$@"' sh "--$b" ${NAMES[@]+"${NAMES[@]}"}
   done
 done
-docker run --rm --network none -v "${PWD}:/app:ro" -v "${PWD}/.output/sites:/app/.output/sites" -w /app --user 0:0 -e PYTHONDONTWRITEBYTECODE=1 burbuja-e2e python -m tests.sites.table
+docker run --rm --ulimit core=0 --network none -v "${PWD}:/app:ro" -v "${PWD}/.output/sites:/app/.output/sites" -w /app --user 0:0 -e PYTHONDONTWRITEBYTECODE=1 burbuja-e2e python -m tests.sites.table

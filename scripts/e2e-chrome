@@ -32,6 +32,6 @@ done
 [ "${E2E_BLOCK_GOOGLE:-0}" = 1 ] && NET+=(-e E2E_BLOCK_GOOGLE=1)
 [ "$ENGINES" = replay ] && NET+=(--network none)
 # --no-sandbox in the browser (no user namespaces in here), so the container is the sandbox: the repo is read-only.
-exec docker run --rm "${NET[@]}" -v /nix:/nix:ro -v "${PWD}:/app:ro" -v "${PWD}/.output/e2e-chrome:/app/.output/e2e-chrome" -w /app --user 0:0 \
+exec docker run --rm --ulimit core=0 "${NET[@]}" -v /nix:/nix:ro -v "${PWD}:/app:ro" -v "${PWD}/.output/e2e-chrome:/app/.output/e2e-chrome" -w /app --user 0:0 \
   --memory 4g --cpus 4 --shm-size 1g -e BROWSER_BIN="$BRAVE_BIN" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e LD_LIBRARY_PATH="${LIBS:-}" "${E2E_IMAGE:-burbuja-e2e}" \
   sh -c 'E2E_SPKI=$(openssl x509 -in /etc/burbuja-e2e/cert.pem -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64) exec python -u -m "$0" "$@"' "${E2E_MODULE:-tests.e2e_chrome.run}" "$@"

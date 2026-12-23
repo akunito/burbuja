@@ -49,6 +49,6 @@ for h in $MIGRATION_HOSTS; do NET+=(--add-host "$h:127.0.0.2"); done
 [ "${E2E_BLOCK_GOOGLE:-0}" = 1 ] && NET+=(-e E2E_BLOCK_GOOGLE=1)
 # replay never needs the internet: a host missing from the list above fails instead of reaching the real service
 [ "$ENGINES" = replay ] && NET+=(--network none)
-exec docker run --rm "${NET[@]}" -e E2E_UPSTREAM="$UP" -v /nix:/nix:ro -v "${PWD}:/app" -w /app --user 0:0 --memory 4g --cpus 4 --shm-size 1g \
+exec docker run --rm --ulimit core=0 "${NET[@]}" -e E2E_UPSTREAM="$UP" -v /nix:/nix:ro -v "${PWD}:/app" -w /app --user 0:0 --memory 4g --cpus 4 --shm-size 1g \
   -e BROWSER_BIN="$BIN" -e MOZ_HEADLESS=1 -e HOME=/tmp -e LD_LIBRARY_PATH="$LIBS" \
   burbuja-e2e python -u -m "$MODULE" "$@"
