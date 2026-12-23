@@ -12,7 +12,7 @@ Spec and decisions: Plane BUR-1 (https://plane.akunito.com, project BUR). Ticket
 | Bing `edge.microsoft.com/translate/translatetext?isEnterpriseClient=false&to=es`, JSON body `["text"]`, **no auth** | 200 in 0.24 s, `[{detectedLanguage:{language,score}, translations:[{text,to}]}]`. TWP also stopped sending the token (its auth line is commented out). |
 | Bing `edge.microsoft.com/translate/auth` | empty body today; `api-edge.cognitive…` without token → 401. Do not depend on the token. |
 | Bing 5000 / 10000 chars | 200 (7.9 s / 0.65 s); 20000 timed out at 15 s |
-| Google TTS `translate.google.com/translate_tts?ie=UTF-8&tl=es&client=dict-chrome-ex&q=…` | 200 `audio/mpeg` |
+| Google TTS `translate.google.com/translate_tts?ie=UTF-8&tl=es&client=dict-chrome-ex&q=…` | 200 `audio/mpeg`. Since 2026-12-23 `client=gtx`: same status, format, bitrate and number of samples (es, ja, and de with 200 characters). |
 | DeepL Free `api-free.deepl.com/v2/translate` without key | 403 (needs the user's free key; header `Authorization: DeepL-Auth-Key <key>`) |
 | Tooling (npm, 2026-10-24) | wxt 0.21.4, preact 11.0.2, @preact/preset-vite 2.10.6, vitest 5.0.5, typescript 7.0.2, web-ext 10.8.0, happy-dom 21.0.4, tesseract.js 7.0.0 |
 | Local browsers | Zen 1.22.1b (`zen-beta`, running), Brave |

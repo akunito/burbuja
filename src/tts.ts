@@ -9,6 +9,8 @@ import { charCost, chunk } from './engines/chunk';
 
 // Measured 2026-10-24: q of 200 chars → 200, 260 → 400 (limit counts characters, CJK included).
 const TTS_BUDGET = 200;
+// client=gtx, as for translations. dict-chrome-ex, used until 0.2.0, is the id of Google's own dictionary extension. Compared
+// 2026-12-23 (es, ja, de with 200 characters): the same status, format, bitrate and number of samples.
 const MAX_TTS_CHARS = 3000;
 
 export async function fetchTts(text: string, lang: string, signal: AbortSignal): Promise<ArrayBuffer[] | null> {
@@ -20,7 +22,7 @@ export async function fetchTts(text: string, lang: string, signal: AbortSignal):
     if (!q) continue;
     try {
       const res = await fetch(
-        `https://translate.google.com/translate_tts?ie=UTF-8&client=dict-chrome-ex&tl=${tl}&q=${encodeURIComponent(q)}`,
+        `https://translate.google.com/translate_tts?ie=UTF-8&client=gtx&tl=${tl}&q=${encodeURIComponent(q)}`,
         { signal, credentials: 'omit', cache: 'no-store' }, // the URL holds the text: never into the disk cache
       );
       if (!res.ok) return null;
