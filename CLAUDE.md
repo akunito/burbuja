@@ -26,7 +26,7 @@ The real surface is the built add-on in Zen. `./scripts/e2e [case…]` installs 
 
 ### Real web pages
 
-`./scripts/sites [--zen|--brave] [--smoke|name…]`: ~30 public pages in both browsers, one load each, results in `.output/sites/results.md`. Manual tool, never in the gate: a red line may be the site. Engine replies are canned locally except on the few pages marked live in `tests/sites/sites.py`. A bot check or login wall is recorded as "not testable", never worked around.
+`./scripts/sites [--zen|--brave] [--smoke|name…]`: ~30 public pages in both browsers, one load each, results in `.output/sites/results.md`. Manual tool, never in the gate: a red line may be the site. Engine replies are canned locally except on the few pages marked live in `tests/sites/sites.py`. A bot check or login wall is recorded as "not testable", never worked around. Consent walls stay untouched, or are declined when the page has no other selectable text.
 
 ## Release
 

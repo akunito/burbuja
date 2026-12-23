@@ -8,7 +8,7 @@ import type { ChainResult } from '../../src/engines/chain';
 import { ENGINE_IDS, type EngineId } from '../../src/engines/types';
 import { ENGINE_LABEL, errText, t } from '../../src/i18n';
 import type { Picked } from '../../src/selection';
-import { clampBox, place } from '../../src/selection';
+import { clampBox, frame, place } from '../../src/selection';
 
 export interface PanelState {
   text: string;
@@ -101,6 +101,8 @@ function Notice({ a }: { a: Actions }) {
 
 function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picked['rect']; a: Actions }) {
   const ref = useRef<HTMLDivElement>(null);
+  // both in viewport px, not in ours (frame())
+  const at = useRef({ left: 0, top: 0 });
   const moved = useRef<{ left: number; top: number }>();  // where the user dropped the bubble
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -114,11 +116,12 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
   const put = () => {
     const el = ref.current;
     if (!el) return;
+    const f = frame((el.getRootNode() as ShadowRoot).host);
     const m = moved.current;
-    const w = el.offsetWidth, h = el.offsetHeight;
-    const { left, top } = m ? clampBox(m.left, m.top, w, h, innerWidth, innerHeight) : place(anchor, w, h, innerWidth, innerHeight);
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
+    const w = el.offsetWidth * f.k, h = el.offsetHeight * f.k;
+    const p = at.current = m ? clampBox(m.left, m.top, w, h, f.vw, f.vh) : place(anchor, w, h, f.vw, f.vh);
+    el.style.left = `${(p.left - f.x) / f.k}px`;
+    el.style.top = `${(p.top - f.y) / f.k}px`;
   };
   useLayoutEffect(put);
   useEffect(() => { addEventListener('resize', put); return () => removeEventListener('resize', put); }, []);
@@ -127,13 +130,14 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
     const el = ref.current;
     if (!el || e.button !== 0 || !e.isPrimary || onControl(e)) return;
     const zone = e.currentTarget;
-    const dx = e.clientX - parseFloat(el.style.left), dy = e.clientY - parseFloat(el.style.top);
+    const dx = e.clientX - at.current.left, dy = e.clientY - at.current.top;
     zone.setPointerCapture(e.pointerId);
     zone.classList.add('dragging');
     zone.onpointermove = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
-      moved.current = clampBox(ev.clientX - dx, ev.clientY - dy, el.offsetWidth, el.offsetHeight, innerWidth, innerHeight);
+      moved.current = { left: ev.clientX - dx, top: ev.clientY - dy };
       put();
+      moved.current = at.current;
     };
     // Where the page stops mousedown before keepSelection, Chromium starts a native drag of the page's selection, and its
     // pointercancel ends ours. Only while we hold the pointer: when a reopened bubble removes this element,
@@ -161,7 +165,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
     >
       <div class="bar" onPointerDown={drag} onMouseDown={keepSelection}>
         <span class="grip" aria-hidden="true">{I.grip}</span>
-        <select aria-label={t('uiSource')} title={t('uiSource')} data-testid="from" value={p.from} onChange={(e) => a.setFrom(e.currentTarget.value)}>
+        <select class="from" aria-label={t('uiSource')} title={t('uiSource')} data-testid="from" value={p.from} onChange={(e) => a.setFrom(e.currentTarget.value)}>
           <option value="auto">{detected ? t('uiDetected', s.langName(detected)) : t('uiAutoDetect')}</option>
           {s.langs.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
         </select>

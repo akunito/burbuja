@@ -58,3 +58,13 @@ export function place(r: Picked['rect'], w: number, h: number, vw: number, vh: n
 export function clampBox(left: number, top: number, w: number, h: number, vw: number, vh: number, margin = 8): { left: number; top: number } {
   return { left: Math.max(margin, Math.min(left, vw - margin - w)), top: Math.max(margin, Math.min(top, vh - margin - h)) };
 }
+
+/** Our `left`/`top` px in viewport px: where they start and their size (0, 0, 1 unless <html> has a transform or a zoom), and
+ *  the viewport's size without its scrollbars, which innerWidth/innerHeight include and which are painted over us. */
+export interface Frame { x: number; y: number; k: number; vw: number; vh: number }
+
+/** `host` is 100 px wide at left 0, top 0 (bubble.css). scrollingElement: its client size is the viewport's in quirks mode too. */
+export function frame(host: Element): Frame {
+  const r = host.getBoundingClientRect(), v = document.scrollingElement;
+  return { x: r.left, y: r.top, k: r.width / 100 || 1, vw: v?.clientWidth || innerWidth, vh: v?.clientHeight || innerHeight };
+}

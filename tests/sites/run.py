@@ -4,6 +4,7 @@ import functools, http.server, json, os, re, sys, threading, time, traceback, zi
 from urllib.parse import parse_qs, urlsplit
 from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 import tests.e2e.cases as zen
 import tests.e2e.run as zen_run
@@ -93,10 +94,18 @@ COVERED = """
 # Where the page's own boxes are. Compared twice before we act, so a page that moves by itself is not blamed on us.
 LAYOUT = """
   const out = [Math.round(scrollX), Math.round(scrollY)], els = document.body.getElementsByTagName('*'), step = Math.max(1, Math.floor(els.length / 60));
-  for (let i = 0; i < els.length; i += step) { const r = els[i].getBoundingClientRect(); out.push([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join()); }
-  return out.join(' ');"""
+  for (let i = 0; i < els.length; i += step) { const r = els[i].getBoundingClientRect(); out.push([els[i].localName + (els[i].id && '#' + els[i].id), Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join()); }
+  return out;"""
 
-BLOCKED = re.compile(r'just a moment|verify (that )?you are (a )?human|are you a robot|captcha|unusual traffic|access denied|attention required|prove your humanity|blocked by network security|enable javascript and cookies|checking your browser', re.I)
+# The reject button of a consent wall, never the accept one. In the page or, as most of them, in a frame of it.
+DECLINE = """
+  const no = /^(reject( all)?|decline( all)?|i do not agree|no,? thank(s| you)|continue without (accepting|agreeing)|rechazar( todo| todas)?|no acepto|continuar sin aceptar|alle ablehnen|ablehnen|odrzuć( wszystkie| wszystko)?|nie zgadzam się)$/i;
+  for (const e of document.querySelectorAll('button, [role=button], a, input[type=button]')) {
+    const r = e.getBoundingClientRect();
+    if (r.width && r.height && no.test((e.innerText || e.value || e.title || '').trim())) { e.click(); return e.innerText || e.value || e.title; }
+  }"""
+
+BLOCKED = re.compile(r'just a moment|un momento|verify (that )?you are (a )?human|are you a robot|captcha|unusual traffic|access denied|attention required|prove your humanity|blocked by network security|enable javascript and cookies|checking your browser', re.I)
 
 
 def state(d):
@@ -162,13 +171,31 @@ def load(d, url):
     except WebDriverException as e:
         raise NotTestable(f'does not load: {str(e).splitlines()[0][:120]}')
     time.sleep(2.5)  # late headers and consent banners
-    s = state(d)
+    end = time.monotonic() + 8
+    while not (s := state(d))['ours'] and time.monotonic() < end:  # the site replaced its first document and still loads
+        time.sleep(0.5)
     m = BLOCKED.search(s['title']) or (len(s['text']) < 1200 and BLOCKED.search(s['text']))
     if m:
         raise NotTestable(f'bot check or wall: {m[0]!r}')
     if s['status'] >= 400:
         raise NotTestable(f'HTTP {s["status"]}')
     return s, slow
+
+
+def decline(d):
+    frames = d.find_elements(By.TAG_NAME, 'iframe') if d.name == 'firefox' else []  # cdp.py cannot enter frames; Brave's shields block these walls
+    for f in [None, *frames]:
+        try:
+            if f:
+                d.switch_to.frame(f)
+            if said := d.execute_script(DECLINE):
+                time.sleep(2)
+                return said
+        except WebDriverException:
+            pass
+        finally:
+            if frames:
+                d.switch_to.default_content()
 
 
 def select_text(d, res):
@@ -185,6 +212,10 @@ def select_text(d, res):
                 press_drag(d, (x0, c['y']), ((x0 + c['x1']) / 2, c['y']), (c['x1'], c['y']))
                 time.sleep(0.15)
                 text = d.execute_script('return getSelection().toString().trim()')
+                if len(text) > len(c['text']) + 20:  # the page moved under the drag
+                    d.execute_script('getSelection().removeAllRanges()')
+                    time.sleep(0.3)
+                    continue
                 if len(text) >= 3:
                     res['selected'] = text[:60]
                     return c
@@ -201,12 +232,22 @@ def visit(b, name, url, res):
     if slow:
         note.append('load event later than 45 s')
     if not s['ours']:
-        raise NotTestable('the browser runs no content script here')
-    select_text(d, res)
+        raise NotTestable(f'no content script here: {s["title"]!r}, {s["url"]}')
+    try:
+        select_text(d, res)
+    except NotTestable:
+        d.execute_script('scrollTo(0, 0)')
+        if not (said := decline(d)):
+            raise
+        note.append(f'consent wall declined: {said.strip()!r}')
+        select_text(d, res)
     icon = zen.wait(d, lambda: q(d, '[data-testid=icon]'), 3, 'no icon')
     c = d.execute_script(COVERED, icon)
     if c:
         bad.append(f'icon covered by {c}')
+    d.save_screenshot(f'{OUT}/{name}-{b.name}-icon.png')
+    res['dialogs'] = d.execute_script("return document.querySelectorAll('dialog, [popover]').length")
+    res['top_layer'] = d.execute_script("return [...document.querySelectorAll(':modal, :popover-open')].map((e) => e.localName + (e.id ? '#' + e.id : ''))")
     a, _, z = d.execute_script(LAYOUT), time.sleep(0.4), d.execute_script(LAYOUT)
     stable = a == z
     sel = d.execute_script('return getSelection().toString()')
@@ -220,7 +261,7 @@ def visit(b, name, url, res):
     res['translation'] = out.text[:60]
     time.sleep(0.3)
     panel = q(d, '[data-testid=panel]')
-    vw, vh = d.execute_script('return [innerWidth, innerHeight]')
+    vw, vh = zen.free_area(d)
     bg, fs = d.execute_script('return [getComputedStyle(arguments[0]).backgroundColor, getComputedStyle(arguments[1]).fontSize]', panel, q(d, '[data-testid=out]'))
     if bg != 'rgb(27, 31, 42)' or fs != '15px':
         bad.append(f'page style in the bubble: {bg}, {fs}')
@@ -243,10 +284,11 @@ def visit(b, name, url, res):
     if d.execute_script('return getSelection().toString()') != sel:
         bad.append('page selection changed')
     after = d.execute_script(LAYOUT)
-    if after.split()[:2] != z.split()[:2]:
-        bad.append(f'page scrolled from {z.split()[:2]} to {after.split()[:2]}')
+    if after[:2] != z[:2]:
+        bad.append(f'page scrolled from {z[:2]} to {after[:2]}')
     elif after != z:
-        (bad if stable else note).append('page boxes moved' + ('' if stable else ' (they also move by themselves)'))
+        moved = [f'{x} -> {y}' for x, y in zip(z[2:], after[2:]) if x != y]
+        (bad if stable else note).append(f'{len(moved)} page boxes moved' + ('' if stable else ' (they also move by themselves)') + f': {moved[:3]}')
     ActionChains(d).send_keys(Keys.ESCAPE).perform()
     try:
         zen.wait(d, lambda: q(d, '[data-testid=panel]') is None, 2, 'x')

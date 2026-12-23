@@ -14,7 +14,7 @@ PAGES = 'http://127.0.0.1:8765'
 OUT = '/app/.output/e2e'
 
 ALL = ['loads', 'translate_paragraph', 'change_source', 'switch_engine', 'swap', 'word_dictionary', 'copy',
-       'close_paths', 'input_ignored', 'hostile_page', 'covering_page', 'listen',
+       'close_paths', 'input_ignored', 'hostile_page', 'covering_page', 'beside_scrollbars', 'root_transform', 'root_zoom', 'rtl_page', 'source_label_fits', 'listen',
        'drag_moves', 'drag_stays_put', 'drag_clamped', 'drag_reset_on_new_selection', 'drag_not_from_controls',
        'press_does_not_block_next_icon', 'cancelled_press_does_not_block_next_icon', 'command_reopens_moved', 'command_during_drag', 'drag_keeps_field_focus', 'drag_when_page_stops_mousedown', 'page_drag_after_cut_drag', 'engine_menu_at_once',
        'options_render', 'options_engine_test', 'options_deepl_consent', 'deepl_first_without_consent', 'options_target', 'options_excluded', 'options_shortcut_mode', 'options_light_theme',
@@ -206,6 +206,11 @@ def covering_page(d):
     assert not any(bad.values()), f'covered by {bad}, host {host}'
 
 
+def free_area(d):
+    """The window without the page's scrollbars."""
+    return d.execute_script('const v = document.scrollingElement; return [v.clientWidth, v.clientHeight]')
+
+
 def box(d):
     return rect(d, q(d, '[data-testid=panel]'))
 
@@ -292,7 +297,7 @@ def drag_stays_put(d):
 def drag_clamped(d):
     d.get(f'{PAGES}/basic.html')
     open_settled(d, 'pl')
-    vw, vh = d.execute_script('return [innerWidth, innerHeight]')
+    vw, vh = free_area(d)
     press_drag(d, bar_point(d), (vw - 2, vh - 2))
     b = box(d)
     assert near(b[2:], (vw - 8, vh - 8)), f'bottom right: {b} in {vw}x{vh}'
@@ -302,8 +307,8 @@ def drag_clamped(d):
     size = d.get_window_size()
     try:
         d.set_window_size(size['width'] - 300, size['height'] - 200)
-        wait(d, lambda: d.execute_script('return innerWidth') < vw, msg='window not resized')
-        vw, vh = d.execute_script('return [innerWidth, innerHeight]')
+        wait(d, lambda: free_area(d)[0] < vw, msg='window not resized')
+        vw, vh = free_area(d)
         wait(d, lambda: near(box(d)[2:], (vw - 8, vh - 8)), 3, 'left outside after a window resize')
     finally:
         d.set_window_size(size['width'], size['height'])
@@ -504,6 +509,80 @@ def engine_menu_at_once(d):
     wait_result(d)
     time.sleep(0.3)
     assert q(d, '.menu [data-engine=bing]'), 'the menu closed itself'
+
+
+def beside_scrollbars(d):
+    """Text in the bottom right corner of a page with both scrollbars, in quirks and in standards mode: icon and panel keep clear of them."""
+    for page in ('edge_quirks', 'edge'):
+        d.get(f'{PAGES}/{page}.html')
+        vw, vh = free_area(d)
+        iw, ih = d.execute_script('return [innerWidth, innerHeight]')
+        assert vw < iw and vh < ih, f'no scrollbars, nothing tested: {vw}x{vh} in {iw}x{ih}'
+        select_paragraph(d, 'pl')
+        icon = wait(d, lambda: q(d, '[data-testid=icon]'), msg='icon did not appear')
+        time.sleep(0.2)
+        i = rect(d, icon)
+        icon.click()
+        wait_result(d)
+        time.sleep(0.3)
+        b = box(d)
+        assert i[2] <= vw and i[3] <= vh, f'{page}: icon {i} under the scrollbars, free area {vw}x{vh}'
+        assert b[2] <= vw and b[3] <= vh, f'{page}: panel {b} under the scrollbars, free area {vw}x{vh}'
+
+
+def root_style(d, css):
+    """Icon at the pointer, panel at the text, drag with the pointer, also where <html> has its own scale."""
+    for scroll in (0, 20):  # further, and Selenium scrolls the text back into view
+        d.get(f'{PAGES}/basic.html')
+        d.execute_script("document.documentElement.style.cssText = arguments[0]; scrollTo(0, arguments[1])", css, scroll)
+        select_paragraph(d, 'pl')
+        t = rect(d, d.find_element(By.ID, 'pl'))
+        icon = wait(d, lambda: q(d, '[data-testid=icon]'), msg='icon did not appear')
+        time.sleep(0.2)
+        i, p = rect(d, icon), ((t[0] + t[2]) / 2, (t[1] + t[3]) / 2)
+        assert near(i[:2], (p[0] + 6, p[1] + 10), 2), f'scroll {scroll}: icon at {i[:2]}, pointer at {p}'
+        icon.click()
+        wait_result(d)
+        time.sleep(0.3)
+        b = box(d)
+        assert abs(b[0] - t[0]) < 3 and 0 <= b[1] - t[3] < 15, f'scroll {scroll}: panel at {b[:2]}, text {t}'
+        drag_by(d, bar_point(d), 150, 100)
+        vw, vh = free_area(d)
+        press_drag(d, bar_point(d), (vw - 2, vh - 2))
+        assert near(box(d)[2:], (vw - 8, vh - 8)), f'scroll {scroll}: bottom right {box(d)} in {vw}x{vh}'
+
+
+def root_transform(d):
+    root_style(d, 'transform: translate(40px, 30px) scale(1.1); transform-origin: 0 0')
+
+
+def root_zoom(d):
+    root_style(d, 'zoom: 1.25')
+
+
+def rtl_page(d):
+    """The bubble's own layout does not turn around with the page's direction."""
+    d.get(f'{PAGES}/basic.html')
+    d.execute_script("document.documentElement.dir = 'rtl'")
+    open_settled(d, 'pl')
+    b, close, grip = box(d), rect(d, q(d, '[data-testid=close]')), rect(d, q(d, '.grip'))
+    assert b[2] - close[2] < 20 and grip[0] - b[0] < 20, f'mirrored: panel {b}, close button {close}, grip {grip}'
+
+
+def source_label_fits(d):
+    """The detected language is readable in full: the select is as wide as one with only that option would be."""
+    d.get(f'{PAGES}/basic.html')
+    open_settled(d, 'pl')
+    has, needs = d.execute_script("""
+        const s = arguments[0], needs = {};
+        for (const name of arguments[1]) {
+          const c = s.cloneNode(), o = document.createElement('option');
+          o.text = name; c.append(o); c.style.cssText = 'position:absolute;flex:none;width:auto';
+          s.parentNode.append(c); needs[name] = c.offsetWidth; c.remove();
+        }
+        return [s.offsetWidth, needs];""", q(d, '[data-testid=from]'), [f'{x} (detected)' for x in ('Polish', 'English', 'German', 'Japanese', 'Norwegian', 'Portuguese')])
+    print(f'   has {has}px, needs {needs}')
+    assert max(needs.values()) <= has, f'has {has}px, needs {needs}'
 
 
 def listen(d):
