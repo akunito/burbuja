@@ -45,7 +45,7 @@ Only the owner can do these: they need the account, money or a legal statement.
 |---|---|---|
 | Name | Burbuja, from `extName` in the package | [75 characters](https://developer.chrome.com/docs/extensions/reference/manifest/name) |
 | Summary | from `extDescription` in the package, below | [132 characters](https://developer.chrome.com/docs/extensions/reference/manifest/description), plain text |
-| Description | below, once per language | plain text; 16,000 characters *(not confirmed: none of the 89 store pages in Google's [index](https://developer.chrome.com/docs/webstore/llms.txt) gives a limit, 2026-12-23; the field in the dashboard will tell)*. The longest below has 2,794 |
+| Description | below, once per language | plain text; 16,000 characters (the counter in the dashboard, 2026-12-23). The longest below has 2,794 |
 | Category | Tools (the one Simple Translate uses) | one |
 | Languages | English and Spanish; Polish is in the package too, so the dashboard will offer it: its [summary](#polski) comes from the package, for the description use the English text if it insists | [the `_locales` of the package](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) |
 | Homepage | https://github.com/akunito/burbuja | |
@@ -200,7 +200,7 @@ api-free.deepl.com, api.deepl.com: DeepL, only with the user's own API key (free
 
 ### Remote code
 
-No, I am not using remote code. If a reason is asked for:
+The Privacy tab did not ask this for our package (2026-12-23). If it does: no, I am not using remote code. If a reason is asked for:
 
 ```text
 All code is in the package. The replies of the translation services are parsed as JSON or decoded as MP3 audio, never executed.
@@ -230,11 +230,22 @@ If that is not accepted: keep the key in storage.session, in memory only, and as
 
 ### Certifications
 
-Tick the three certifications: the data is not sold, not used for anything unrelated to the single purpose, not used for creditworthiness or lending. All three are true.
+Tick the three certifications: the data is not sold, and goes to third parties only for the approved use (to provide the single purpose), not used for anything unrelated to the single purpose, not used for creditworthiness or lending. All three are true.
 
 ## Test instructions
 
-Ready to paste for 0.3.0, once the tag `v0.3.0` is public. `scripts/gate` checks that the link at the end names the version of `package.json`.
+The field in the dashboard (*Access* → *Test instructions*) takes 500 characters (seen 2026-12-23), so paste the short text; it links here for the rest.
+
+```
+No account needed.
+1. Open or reload a page with foreign text (tabs open before the install need a reload).
+2. Select a sentence. Click the small icon (shown 4 s) or press Alt+Shift+Y.
+3. First time only: press "Read and decide", then "Agree and translate" in the tab that opens. Nothing is sent before that.
+4. The gear opens the options. DeepL is optional and needs your own key.
+All steps: https://github.com/akunito/burbuja/blob/main/docs/chrome-listing.md#test-instructions
+```
+
+All steps, for 0.3.0. `scripts/gate` checks that the link at the end names the version of `package.json`.
 
 ```text
 No account is needed.
