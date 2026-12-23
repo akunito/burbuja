@@ -20,6 +20,9 @@ describe('excluded sites', () => {
     ['http://user@example.com/', undefined], ['münchen.de', 'xn--mnchen-3ya.de'], ['https://ĄĘ.pl/x', 'xn--2da4b.pl'], ['example.com.', 'example.com'],
     ['nas', 'nas'], ['127.0.0.1:8765', '127.0.0.1'], ['http://[::1]:80/', '[::1]'], ['my_host.lan', 'my_host.lan'],
     ['a.com, b.com', undefined], ['a.com b.com', undefined], ['goo*le.com', undefined], ['me@example.com', undefined], ['file:///home/me', undefined], ['about:blank', undefined], ['*', undefined], ['https://', undefined],
+    // an address with a slip in its beginning: what is left of that is no name of a site
+    ['https//example.com', undefined], ['http//:example.com', undefined], ['http:/example.com', undefined], ['https.//example.com', undefined],
+    ['https://https://example.com', undefined], ['https', undefined], ['htps://example.com', 'example.com'], ['http.example.com', 'http.example.com'],
   ])('%s is the site %s', (line, site) => expect(siteOf(line)).toBe(site));
   it('a list stored by an older version works at once; what is no site stays to be seen', () => {
     expect(normalize({ excludedHosts: ['https://Mail.example.com/inbox', 'mail.example.com', 'two words', ' ', 5] }).excludedHosts).toEqual(['mail.example.com', 'two words']);

@@ -11,7 +11,9 @@ import { charCost, chunk } from './engines/chunk';
 const TTS_BUDGET = 200;
 // client=gtx, as for translations. dict-chrome-ex, used until 0.2.0, is the id of Google's own dictionary extension. Compared
 // 2026-12-23 (es, ja, de with 200 characters): the same status, format, bitrate and number of samples.
-const MAX_TTS_CHARS = 3000;
+
+/** In one reply; the content script asks for a longer text in parts. About four minutes of speech in 15 to 20 requests. */
+export const MAX_TTS_CHARS = 3000;
 
 export async function fetchTts(text: string, lang: string, signal: AbortSignal): Promise<ArrayBuffer[] | null> {
   const pieces = chunk(text.slice(0, MAX_TTS_CHARS), TTS_BUDGET, charCost);

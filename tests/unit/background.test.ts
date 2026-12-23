@@ -87,21 +87,38 @@ describe('background', () => {
     void translate({ text: 'Two' });
     expect((await old as { aborted?: boolean }).aborted).toBe(true);
   });
-  it('the shortcut goes to one frame: the top one, or the one that it names, or the last used where it cannot answer', async () => {
+  it('the shortcut goes to one frame: the top one, or the one that it names; where it cannot answer or knows none, the one with the focus', async () => {
     await start();
     const sent: unknown[][] = [];
     let top: () => Promise<unknown> = async () => undefined;
-    Object.assign(fakeBrowser.tabs, { query: async () => [{ id: 7 }], sendMessage: async (...a: unknown[]) => { sent.push(a); return (a[2] as { frameId: number }).frameId ? undefined : top(); } });
-    const press = async () => { sent.length = 0; await onCommand('translate-selection'); return sent.map((a) => (a[2] as { frameId?: number } | undefined)?.frameId); };
-    expect(await press()).toEqual([0]);
-    top = async () => 4;
-    expect(await press()).toEqual([0, 4]);
+    Object.assign(fakeBrowser.tabs, { query: async () => [{ id: 7 }], sendMessage: async (...a: unknown[]) => { sent.push(a); return (a[2] as { frameId?: number }).frameId === 0 ? top() : undefined; } });
+    const press = async () => { sent.length = 0; await onCommand('translate-selection'); return sent.map((a) => [(a[2] as { frameId?: number }).frameId, (a[1] as { if?: string }).if]); };
+    expect(await press()).toEqual([[0, undefined]]);
+    top = async () => ({ frame: 4 });
+    expect(await press()).toEqual([[0, undefined], [4, undefined]]);
+    top = async () => ({ frame: 4, if: 'focus' });
+    expect(await press()).toEqual([[0, undefined], [4, 'focus']]);
+    top = async () => ({ if: 'alone' });
+    expect(await press()).toEqual([[0, undefined], [undefined, 'alone']]);
     top = async () => { throw new Error('Receiving end does not exist'); };
-    expect(await press()).toEqual([0]);
-    onMessage({ type: 'here' }, { tab: { id: 7 }, frameId: 9 }, () => {});
-    expect(sent.at(-1)).toEqual([7, { type: 'last', frame: 9 }, { frameId: 0 }]);
+    expect(await press()).toEqual([[0, undefined], [undefined, 'alone']]); // also when no frame has told of itself to this worker
+    for (const type of ['here', 'left'] as const) {
+      onMessage({ type }, { tab: { id: 7 }, frameId: 9 }, () => {});
+      expect(sent.at(-1)).toEqual([7, { type, frame: 9 }, { frameId: 0 }]);
+    }
     await new Promise((r) => setTimeout(r));
-    expect(await press()).toEqual([0, 9]);
+    expect(await press()).toEqual([[0, undefined], [undefined, 'alone']]); // never to the frame of before: the user may be in another one now
+  });
+  it('a bubble that opens, and a press outside of it, are told to all frames of the tab and to nobody else', async () => {
+    await start();
+    const sent: unknown[][] = [];
+    Object.assign(fakeBrowser.tabs, { sendMessage: async (...a: unknown[]) => { sent.push(a); } });
+    for (const type of ['opened', 'outside'] as const) {
+      onMessage({ type, by: 0.5 }, { tab: { id: 7 }, frameId: 9 }, () => {});
+      expect(sent.splice(0)).toEqual([[7, { type, by: 0.5 }]]);
+      onMessage({ type, by: 0.5 }, {}, () => {});
+      expect(sent).toEqual([]);
+    }
   });
   it('listen asks Google only while a Google engine is enabled', async () => {
     const off = [{ id: 'google', enabled: false }, { id: 'google-gtx', enabled: false }];

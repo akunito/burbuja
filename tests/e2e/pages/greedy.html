@@ -29,6 +29,15 @@
     cover, uncover() { for (const e of all('#cover,#lab')) e.remove(); },
     label(sel) { const [e] = all(sel); if (!e) return; e.id = 'target'; const l = document.createElement('label'); l.htmlFor = 'target'; l.id = 'lab'; e.parentNode.append(l); cover('#lab'); },
     focus(sel) { all(sel)[0]?.focus(); },
+    // on the control that has the focus, each time
+    keys(list) { for (const key of list.split(',')) for (const t of ['keydown', 'keyup']) root?.activeElement?.dispatchEvent(new KeyboardEvent(t, { key, bubbles: true, composed: true, cancelable: true })); },
+    steps(list) {
+      for (const [t, key] of list.split(',').map((x) => x.split(' '))) {
+        if (t === 'FOCUS') all('[data-testid=swap]')[0]?.focus();
+        else if (key) document.body.dispatchEvent(new KeyboardEvent(t, { key, bubbles: true, composed: true }));
+        else dispatchEvent(new FocusEvent(t));
+      }
+    },
     // on a Tab of the user: focuses the control, takes it into a form of its own as the submit button, and has the focus in its own field again
     form(sel) {
       const f = document.createElement('form'), i = document.createElement('input'), [b] = all(sel), at = b.parentNode, next = b.nextSibling;

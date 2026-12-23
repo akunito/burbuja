@@ -30,6 +30,7 @@ def driver(prefs={}):
     # fixed internal UUID so tests can open moz-extension://…/options.html
     o.set_preference('extensions.webextensions.uuids', '{"burbuja@akunito.com":"0b0b0b0b-0000-4000-8000-000000000001"}')
     o.set_preference('devtools.console.stdout.chrome', True)
+    o.set_preference('ui.useOverlayScrollbars', 0)  # headless Zen 1.27.1b has overlay scrollbars, 1.22.1b had not (measured)
     for k, v in prefs.items():
         o.set_preference(k, v)
     if ENGINES != 'live':
@@ -41,9 +42,16 @@ def driver(prefs={}):
     return d
 
 
+class Pages(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == '/slow.js':  # keeps the page around it from being loaded
+            time.sleep(2.5)
+        super().do_GET()
+
+
 def serve_pages():
     # content scripts are not injected into file:// pages in Zen 1.22 (measured), so pages go over local HTTP
-    h = functools.partial(SimpleHTTPRequestHandler, directory='/app/tests/e2e/pages')
+    h = functools.partial(Pages, directory='/app/tests/e2e/pages')
     h.log_message = lambda *a, **k: None
     srv = ThreadingHTTPServer(('127.0.0.1', 8765), h)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

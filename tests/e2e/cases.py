@@ -409,8 +409,8 @@ def command_page(d, path):
             d.switch_to.window(ext)
             d.execute_script("""
                 const b = window.wrappedJSObject?.browser ?? browser;
-                const say = (tab, frameId) => b.tabs.sendMessage(tab, { type: 'command', name: 'translate-selection' }, { frameId }).then((f) => { if (f && !frameId) say(tab, f); }, () => {});
-                setTimeout(async () => { for (const t of await b.tabs.query({})) say(t.id, 0); }, arguments[0]);""", delay)
+                const say = (tab, to, only) => b.tabs.sendMessage(tab, { type: 'command', name: 'translate-selection', if: only }, to);
+                setTimeout(async () => { for (const t of await b.tabs.query({})) say(t.id, { frameId: 0 }).then((r) => { if (r) say(t.id, r.frame ? { frameId: r.frame } : {}, r.if); }).catch(() => {}); }, arguments[0]);""", delay)
             d.switch_to.window(page)
         yield send
 

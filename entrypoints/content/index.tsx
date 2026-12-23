@@ -6,12 +6,13 @@ import { render } from 'preact';
 import { browser } from 'wxt/browser';
 import { createShadowRootUi, type ShadowRootContentScriptUi } from 'wxt/utils/content-script-ui/shadow-root';
 import { playChunks, primeAudio, speakFallback, stopAudio } from '../../src/audio';
-import { fromBase64 } from '../../src/tts';
+import { MAX_TTS_CHARS, fromBase64 } from '../../src/tts';
+import { charCost, chunk } from '../../src/engines/chunk';
 import type { EngineId } from '../../src/engines/types';
 import { uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
-import type { ToBackground, ToContent, TranslateReply, TtsReply } from '../../src/messages';
-import { OPEN, focusInFrame, focusedModal, frame, hostExcluded, layerOf, nest, pageHost, pickSelection, type Picked } from '../../src/selection';
+import type { CommandMsg, CommandReply, ToBackground, ToContent, TranslateReply, TtsReply } from '../../src/messages';
+import { OPEN, focusInFrame, focused, focusedModal, frame, hostExcluded, inBoxes, layerOf, nest, pageHost, pickSelection, type Picked } from '../../src/selection';
 import { type Settings, enabledEngines, liveSettings } from '../../src/settings';
 import { type Actions, App, type PanelState, type ViewState } from './App';
 import css from './bubble.css?inline';
@@ -33,6 +34,8 @@ const ISOLATED = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstar
 // Firefox tells the page which node of ours the pointer is over, closed root or not: event.originalTarget, explicitOriginalTarget and
 // rangeParent (measured in Zen; Brave has none of them). Pages get these events of our host only if they listened on the window before us.
 const HOVER = ['pointermove', 'pointerover', 'pointerout', 'mousemove', 'mouseover', 'mouseout'] as const;
+/** Shows that the user is where this key goes. Not a key of a shortcut: that one goes to wherever the page has put the focus. */
+const isUse = (e: KeyboardEvent) => (e.ctrlKey || e.metaKey ? !e.altKey && e.key.toLowerCase() === 'a' : !e.altKey && !/^(?:Shift|Control|Alt|AltGraph|Meta|F\d+)$/.test(e.key));
 /** <html> scaled more than this by the page: an icon as large as the window would take any click. */
 const MAX_SCALE = 3;
 
@@ -50,6 +53,14 @@ export default defineContentScript({
     // An SVG or XML document of its own: attachShadow() throws on every element that we could make there.
     if (!(document.documentElement instanceof HTMLElement)) return;
     if (import.meta.env.WXT_E2E === '1') document.documentElement.dataset.burbuja = 'loaded';
+    // document.open() takes every listener off the window, the document and all nodes in it, ours too, and <html> with our host. That is
+    // how some pages write their frames, after our script has run there.
+    const wired: (() => void)[] = [];
+    const on = ((...a: Parameters<typeof ctx.addEventListener>) => {
+      const add = () => ctx.addEventListener(...a);
+      wired.push(add);
+      add();
+    }) as typeof ctx.addEventListener;
     // An open bubble follows theme, dictionary and engine menu; its text and languages stay as they are, nothing is sent again.
     // The menu must follow: it asks for an engine by name, which the background answers also with one that is switched off.
     const iconAllowed = (s: Settings) => s.trigger === 'icon' && !hostExcluded(pageHost(), s.excludedHosts);
@@ -60,7 +71,7 @@ export default defineContentScript({
     };
     const settings = liveSettings(changed);
     // A page in the back/forward cache gets no storage events (measured in Zen).
-    ctx.addEventListener(window, 'pageshow', (e: PageTransitionEvent) => {
+    on(window, 'pageshow', (e: PageTransitionEvent) => {
       if (!e.persisted) return;
       settings.forget();
       if (view.panel || view.icon) settings.load().then(changed, () => {});
@@ -86,8 +97,14 @@ export default defineContentScript({
     let settling = false;
     /** Firefox: the Tab key is down or our part is pressed, so a focus that comes now comes from the user. */
     let way = false;
+    /** The focus has just come into this document: from another frame or from the browser's own window, where nobody told us of the Tab key. */
+    let came = false;
     /** The control that the user has put the focus on. A page that holds our nodes can focus one and wait for an Enter meant for itself. */
     let chosen: EventTarget | undefined;
+    /** The bubble was opened with the shortcut and nothing else was typed or pressed since: Tab goes into it. */
+    let tabGoesIn = false;
+    /** What had the focus before that, to give it back. */
+    let before: Element | null | undefined;
     let listenId = 0;
     let copying = false;
     let langsCache: { loc: string; list: ViewState['langs'] } | undefined;
@@ -157,7 +174,7 @@ export default defineContentScript({
             if (chosen !== held && document.hasFocus()) chosen = undefined;  // not when the window loses it and gives it back later
           }));
           shadow.addEventListener('scroll', (e) => { if ((e.target as Element).className === 'body') scrolled = (e.target as Element).scrollTop; }, { capture: true, passive: true });
-          container.addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Escape') { e.stopPropagation(); actions.close(); } });
+          container.addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Escape') { e.stopPropagation(); esc(e); } });
           return container;
         },
         onRemove(container) {
@@ -190,8 +207,8 @@ export default defineContentScript({
       spot = to && n;
       if (layer === to && (to ? host.matches(':popover-open') : host === page.lastElementChild)) return;
       // held: only when we were taken out, and not if the page has put the focus somewhere itself
-      const focused = shadow.activeElement as HTMLElement | null ?? (document.activeElement === document.body ? held : undefined);
-      const users = focused === chosen;
+      const had = shadow.activeElement as HTMLElement | null ?? (document.activeElement === document.body ? held : undefined);
+      const users = had === chosen;
       setLayer(to);
       host.removeAttribute('popover');
       // to.shadowRoot: a child of an element with a shadow root is displayed only where that has a slot for it
@@ -211,8 +228,7 @@ export default defineContentScript({
         settling = true;
         requestAnimationFrame(() => requestAnimationFrame(() => { settling = false; }));
       }
-      if (users && focused) actions.focus(focused);
-      else focused?.focus({ preventScroll: true });
+      if (had) actions.focus(had, users);
     };
     /**
      * The page wrote an element again that our host was in, but neither closed its layer nor took away the text that we are for: back
@@ -254,9 +270,18 @@ export default defineContentScript({
       leave();
     };
 
+    /** Also ends the download: a long text is one request for every 200 characters. */
+    const hush = () => {
+      stopAudio();
+      listenId++;
+      if (view.speaking && !ctx.isInvalid) void send({ type: 'cancel', only: 'tts' }).catch(() => {});
+      view.speaking = false;
+    };
+
     const translate = (engine?: EngineId) => {
       const p = view.panel;
       if (!p) return;
+      hush();  // the voice is reading the translation that goes, and its Stop button is off meanwhile
       const id = ++reqId;
       p.loading = true;
       paint();
@@ -280,19 +305,10 @@ export default defineContentScript({
         });
     };
 
-    /** Also ends the download: a long text is one request for every 200 characters. */
-    const hush = () => {
-      stopAudio();
-      listenId++;
-      if (view.speaking && !ctx.isInvalid) void send({ type: 'cancel', only: 'tts' }).catch(() => {});
-      view.speaking = false;
-    };
-
-    const open = async (picked: Picked) => {
+    const open = async (picked: Picked, byKey = false) => {
       const s = await settings.load().catch(() => undefined);
       if (!s) return;
       await ensureUi();
-      hush();
       clearTimeout(iconTimer);
       view.icon = undefined;
       seat(picked.node);
@@ -301,15 +317,15 @@ export default defineContentScript({
         text: picked.text, from: 'auto', to: s.targetLang || defaultTarget(navigator.languages),
         loading: true, enginesEnabled: enabledEngines(s),
       };
+      tabGoesIn = byKey;
+      void send({ type: 'opened', by: me }).catch(() => {});
       translate();
     };
 
     /** Where we have put icon, bubble or menu. */
-    const within = (e: PointerEvent, k = 1) => {
-      const m = e.pointerType === 'touch' ? 12 : 1;  // a finger is taken for the control next to it
-      const x = e.clientX * k, y = e.clientY * k;
-      return view.at.some((b) => x >= b.left - m && x <= b.right + m && y >= b.top - m && y <= b.bottom + m);
-    };
+    const within = (e: PointerEvent, k = 1) => inBoxes(view.at, e.clientX * k, e.clientY * k, e.pointerType);
+    /** A key pressed on `el` counts. The focus too: no focusout comes when the page moves the control. */
+    const went = (el: EventTarget | null) => import.meta.env.BROWSER !== 'firefox' || (!!el && el === chosen && ui!.shadow.activeElement === chosen);
 
     const actions: Actions = {
       /**
@@ -320,18 +336,19 @@ export default defineContentScript({
        */
       meant(e) {
         if (!e.isTrusted) return false;
-        if (!e.detail) return import.meta.env.BROWSER !== 'firefox' || (e.currentTarget === chosen && ui!.shadow.activeElement === chosen);  // the focus too: no focusout comes when the page moves the control
+        if (!e.detail) return went(e.currentTarget);
         if (within(e as PointerEvent)) return true;
         // Chromium: the press of a screen reader or of voice control has detail 1 and a point, divided by the CSS zoom of <html> (measured in Chrome 140).
         if (import.meta.env.BROWSER !== 'firefox' && within(e as PointerEvent, frame(ui!.shadowHost).k)) return true;
         paint();  // <html> got another transform or zoom since: the bubble goes to its place again
         return false;
       },
-      focus(el) {
-        const before = way;
-        way = true;
+      went,
+      focus(el, users = true) {
+        const was = way;
+        way = users;
         el.focus({ preventScroll: true });
-        way = before;
+        way = was;
       },
       openFromIcon() { if (pending && view.icon) void open(pending); },
       setFrom(code) { if (view.panel) { view.panel.from = code; translate(); } },
@@ -357,34 +374,46 @@ export default defineContentScript({
         const id = ++listenId;
         view.speaking = true;
         paint();
-        const reply = await send<TtsReply>({ type: 'tts', text: r.text, lang: r.to }).catch(() => ({ ok: false }) as TtsReply);
-        if (id !== listenId) return;
-        // not speakFallback(): the browser's voice may be an online one
-        if (import.meta.env.BROWSER !== 'firefox' && !reply.ok && reply.needsConsent) {
-          view.speaking = false;
-          p.refused = () => { p.loading = false; void actions.listen(); };
-          paint();
-          return;
+        // A long text goes in parts, the next one asked for while this one plays: all of it is read, at the pace of the voice.
+        const parts = chunk(r.text, MAX_TTS_CHARS, charCost);
+        const load = (i: number) => send<TtsReply>({ type: 'tts', text: parts[i]!, lang: r.to }).catch(() => ({ ok: false }) as TtsReply);
+        let next: Promise<TtsReply> | undefined = load(0);
+        for (let i = 0; i < parts.length; i++) {
+          const reply: TtsReply | undefined = await next;  // undefined: from here on the browser's own voice
+          if (id !== listenId) return;
+          // not speakFallback(): the browser's voice may be an online one
+          if (import.meta.env.BROWSER !== 'firefox' && reply && !reply.ok && reply.needsConsent) {
+            view.speaking = false;
+            p.refused = () => { p.loading = false; void actions.listen(); };
+            paint();
+            return;
+          }
+          // burbujaTts = the download's outcome, set once per reply (burbujaAudio ends as 'ended' after the speechSynthesis
+          // fallback too): chunks:<MP3 chunks>/<chunks>, so a 200 that is not audio (consent page, empty body) shows (BUR-11).
+          if (import.meta.env.WXT_E2E === '1' && reply) {
+            const mp3 = (c: ArrayBuffer | string) => {
+              const b = new Uint8Array(typeof c === 'string' ? fromBase64(c) : c);
+              return b.length > 3 && ((b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0));
+            };
+            mark('burbujaTts', reply.ok ? `chunks:${reply.chunks.filter(mp3).length}/${reply.chunks.length}` : 'tts-failed');
+            mark('burbujaAudio', reply.ok ? `chunks:${reply.chunks.length}` : 'tts-failed');
+          }
+          next = undefined;
+          let failed: unknown;
+          if (reply?.ok) {
+            if (i + 1 < parts.length) next = load(i + 1);
+            await playChunks(reply.chunks).catch((e) => { failed = e ?? true; });
+          }
+          if (id !== listenId) return;
+          if (failed) {
+            mark('burbujaAudio', `error:${(failed as Error).name}`);
+            if (next) void send({ type: 'cancel', only: 'tts' }).catch(() => {});
+            next = undefined;
+          }
+          if (failed || !reply?.ok) await speakFallback(parts[i]!, r.to);
+          if (id !== listenId) return;
+          if (!failed && i === parts.length - 1) mark('burbujaAudio', 'ended');
         }
-        // burbujaTts = the download's outcome, set once per reply (burbujaAudio ends as 'ended' after the speechSynthesis
-        // fallback too): chunks:<MP3 chunks>/<chunks>, so a 200 that is not audio (consent page, empty body) shows (BUR-11).
-        if (import.meta.env.WXT_E2E === '1') {
-          const mp3 = (c: ArrayBuffer | string) => {
-            const b = new Uint8Array(typeof c === 'string' ? fromBase64(c) : c);
-            return b.length > 3 && ((b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0));
-          };
-          mark('burbujaTts', reply.ok ? `chunks:${reply.chunks.filter(mp3).length}/${reply.chunks.length}` : 'tts-failed');
-        }
-        mark('burbujaAudio', reply.ok ? `chunks:${reply.chunks.length}` : 'tts-failed');
-        try {
-          if (reply.ok) await playChunks(reply.chunks);
-          else await speakFallback(r.text, r.to);
-          mark('burbujaAudio', 'ended');
-        } catch (e) {
-          mark('burbujaAudio', `error:${(e as Error)?.name}`);
-          if (id === listenId) await speakFallback(r.text, r.to);
-        }
-        if (id !== listenId) return;
         view.speaking = false;
         paint();
       },
@@ -409,11 +438,16 @@ export default defineContentScript({
         hush();
         if (ctx.isInvalid) return;
         if (view.panel) { reqId++; void send({ type: 'cancel' }).catch(() => {}); }
-        view.panel = undefined;
-        view.icon = undefined;
-        pending = undefined;
+        const at = focused();
+        // <body>: our control that had it is gone or disabled. Anywhere else the page or the user has put it.
+        // Not with the focus in another frame or window: focus() would take it from there, with what the user is typing.
+        const back = before && document.hasFocus() && (ui?.shadow.activeElement || !at || at === document.body) ? before as HTMLElement : undefined;
+        tabGoesIn = false;
+        view.panel = view.icon = view.closeMenu = undefined;
+        pending = before = undefined;
         paint();
         leave();
+        back?.focus?.({ preventScroll: true });
       },
       ask() {
         const p = view.panel;
@@ -435,9 +469,11 @@ export default defineContentScript({
 
     const inOurUi = (e: Event) => !!ui && e.composedPath().includes(ui.shadowHost);
 
-    const check = async (px?: number, py?: number) => {
+    /** byUser: by a press or a key that can select, not by the Shift of a shortcut. */
+    const check = async (byUser: boolean, px?: number, py?: number) => {
       // each selection, not only the first press: a tool of the page around may have been pressed meanwhile without taking the focus
-      if (window !== top && !document.getSelection()?.isCollapsed) here(true);
+      // hasFocus: this comes up to 250 ms after the key or press, and the user may be in another frame by now, which tells nothing (measured).
+      if (byUser && window !== top && document.hasFocus() && !document.getSelection()?.isCollapsed) here(true);
       // settings unreadable: no icon, the site may be an excluded one. The next selection reads them again.
       const s = await settings.load().catch(() => undefined);
       if (!s || ctx.isInvalid || !iconAllowed(s)) return;
@@ -458,7 +494,8 @@ export default defineContentScript({
     };
 
     // Ctrl+A with the selection in the bubble selects the page in Zen, and the bubble's words are not part of that.
-    ctx.addEventListener(document, 'selectionchange', () => {
+    on(document, 'selectionchange', (e) => {
+      if (e.isTrusted) selectedAt = performance.now();
       const own = ui?.uiContainer.classList;
       if (!own?.contains('own')) return;
       const s = document.getSelection();
@@ -470,7 +507,7 @@ export default defineContentScript({
     // event is over, before the next task. `still`: displayed again is no new bubble that pops up.
     if (import.meta.env.BROWSER !== 'firefox') {
       let gone: CSSStyleSheet | undefined;
-      ctx.addEventListener(window, 'copy', (e: ClipboardEvent) => {
+      on(window, 'copy', (e: ClipboardEvent) => {
         if (!layer || copying || inOurUi(e) || ui!.uiContainer.classList.contains('own')) return;
         if (!gone) (gone = new CSSStyleSheet()).replaceSync(':host { display: none !important; }');
         copying = true;
@@ -481,98 +518,206 @@ export default defineContentScript({
     }
 
     // Not with a button down: a drag of ours needs them, and one of the page that crosses our icon does too.
-    for (const t of HOVER) ctx.addEventListener(window, t, (e: MouseEvent) => {
+    for (const t of HOVER) on(window, t, (e: MouseEvent) => {
       if ((view.icon || view.panel) && !e.buttons && inOurUi(e)) e.stopImmediatePropagation();
     }, { capture: true, passive: true });
 
-    /** Which frame the user is in, as the top one knows it: its own last press or key, and the last frame that told of one, with the time. */
+    /** Which frame the user is in, as the top one knows it: the time of its own last press or key, and the last frame that told of one. */
     let used = 0;
-    let last: { frame: number; at: number } | undefined;
-    let told = false;
+    /**
+     * `el`: the frame element that had the focus when the focus left the whole page from there.
+     * `gone`: the focus has been elsewhere since, for all we know in a frame that tells nothing. Only that frame itself can say that it has it.
+     */
+    let last: { frame: number; at: number; el?: Element; gone?: boolean } | undefined;
+    /** The frame inside of this one that had the focus at the last press or key in here. With the focus in another one, the user has gone on. */
+    let usedIn: Element | undefined;
+    /** told: since the focus came into this frame. ever: at all. */
+    let told = false, ever = false;
+    /** When the selection of this document was last another one, whoever changed it, and when the focus last went from here into a frame.
+     *  What was selected before that is old: the user may have selected in the frame, and we may never hear of it. */
+    let selectedAt = 0, awayAt = focusInFrame() ? 0 : -1;
     const here = (again = false) => {
+      usedIn = focusInFrame();
       if (window === top) used = performance.now();
-      else if (!told || again) { told = true; void send({ type: 'here' }).catch(() => {}); }
+      else if (!told || again) { told = ever = true; void send({ type: 'here' }).catch(() => {}); }
     };
-    ctx.addEventListener(window, 'blur', () => { told = false; });
+    // isTrusted: with a blur made by its script a page could say that the focus was still in it, and have its old text taken for the one meant.
+    on(window, 'blur', (e: FocusEvent) => {
+      if (!e.isTrusted) return;
+      way = came = ourEsc = false;  // the keyup goes to another window, tab or frame
+      if (ever) void send({ type: 'left' }).catch(() => {});
+      told = false;
+      const at = performance.now(), away = () => { if (focusInFrame()) awayAt = at; };
+      away();
+      setTimeout(away, 0);  // Zen: <body> has the focus still
+    });
+    on(window, 'focus', (e: FocusEvent) => {
+      if (!e.isTrusted) return;
+      if (last) last.gone = true;  // from there: its `left` comes after this
+      came = true;
+      usedIn = undefined;  // from a frame into this document, after the press that did it
+    });
+    const me = Math.random();
+    /** A bubble was opened in another frame. A press or Esc in here is outside of it. */
+    let elsewhere = false;
+    const outside = () => {
+      if (!elsewhere) return;
+      elsewhere = false;
+      void send({ type: 'outside', by: me }).catch(() => {});
+    };
+    // On the window, and mousedown too: a page may keep a pointerdown to itself, and an old text of a frame would be taken for the newer one.
+    for (const t of ['pointerdown', 'mousedown'] as const) on(window, t, (e: MouseEvent) => {
+      if (!e.isTrusted) return;
+      came = tabGoesIn = false;
+      here();
+      outside();
+    }, { capture: true, passive: true });
 
     // a press that began in the bubble (a drag) may end over the page, e.g. when Esc removed the bubble meanwhile
     let ourPress = false;
     // Not isTrusted: made by the page's own script. It must not open, move or close anything of ours.
-    ctx.addEventListener(document, 'pointerdown', (e: PointerEvent) => {
+    on(document, 'pointerdown', (e: PointerEvent) => {
       if (!e.isTrusted) return;
-      here();
       ourPress = inOurUi(e);
       way = ourPress && within(e);
       if (ourPress) return;
-      pending = undefined;
+      pending = before = undefined;  // the press itself says where the focus goes
       if (view.icon || view.panel) actions.close();
     }, { capture: true });
 
-    ctx.addEventListener(document, 'pointerup', (e: PointerEvent) => {
+    on(document, 'pointerup', (e: PointerEvent) => {
       if (!e.isTrusted) return;
       const ours = ourPress;
       way = ourPress = false;  // consumed here: a page may hide its own next pointerdown from us
       if (e.button !== 0 || ours || inOurUi(e)) return;
       const x = e.clientX, y = e.clientY;
       // the selection is final only after the mouseup default action
-      setTimeout(() => void check(x, y), 0);
+      setTimeout(() => void check(true, x, y), 0);
     }, { capture: true });
 
     // no pointerup follows, e.g. a native drag of the bubble's own text
-    ctx.addEventListener(document, 'pointercancel', (e) => { if (e.isTrusted) way = ourPress = false; }, { capture: true });
+    on(document, 'pointercancel', (e) => { if (e.isTrusted) way = ourPress = false; }, { capture: true });
 
     let keyTimer = 0;
-    ctx.addEventListener(document, 'keyup', (e: KeyboardEvent) => {
+    /** A key that can select went down since the last look at the selection. */
+    let typed = false;
+    on(document, 'keyup', (e: KeyboardEvent) => {
       if (!e.isTrusted || inOurUi(e) || !(e.shiftKey || e.key === 'Shift' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a'))) return;
       clearTimeout(keyTimer);
-      keyTimer = window.setTimeout(() => void check(), 250);
+      keyTimer = window.setTimeout(() => { void check(typed); typed = false; }, 250);
     }, { capture: true });
 
     // The browser, or the page, would close the dialog with the same key press that closes the bubble in it: all of it is ours, with
     // its repeats and its keyup. Not for the icon alone, which nobody opened.
     let ourEsc = false;
+    /** Closes the engine menu first, and the bubble only with the next press, not with a repeat of this one. */
+    let menuEsc = false, seen: Event | undefined;
+    const esc = (e: KeyboardEvent) => {
+      if (e === seen) return;
+      seen = e;
+      if (!e.repeat) menuEsc = !!view.closeMenu;
+      if (view.closeMenu) view.closeMenu();
+      else if (!menuEsc && (view.panel || view.icon)) actions.close();
+    };
     // window, not document: before the listeners that the page added to its document when it was loaded
-    ctx.addEventListener(window, 'keydown', (e: KeyboardEvent) => {
+    on(window, 'keydown', (e: KeyboardEvent) => {
       if (!e.isTrusted) return;
-      here();
+      came = false;
+      const use = isUse(e);
+      if (use) { typed ||= e.shiftKey || e.ctrlKey || e.metaKey; here(); }
       way = e.key === 'Tab';
+      // Our host is the last thing in the page, behind everything that Tab stops at, and the focus stays where it is when the bubble
+      // opens: the user may be writing there. So the first Tab goes in. (Only the question before the consent takes it by itself: Ask.)
+      if (tabGoesIn && use) {
+        tabGoesIn = false;
+        if (way && !e.shiftKey && view.first && ui?.shadow.activeElement === null) {
+          const from = focused();
+          actions.focus(view.first);
+          if (ui.shadow.activeElement) {  // not if the page has taken our host out or hidden it: then the Tab is its own
+            before = from;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+          }
+        }
+      }
       if (e.key !== 'Escape') return;
       if (!e.repeat) ourEsc = !!(view.panel && layer);
       if (ourEsc) { e.preventDefault(); e.stopImmediatePropagation(); }
-      if (view.panel || view.icon) actions.close();
+      esc(e);
+      outside();
     }, { capture: true });
-    ctx.addEventListener(window, 'keyup', (e: KeyboardEvent) => {
+    on(window, 'keyup', (e: KeyboardEvent) => {
       if (!e.isTrusted) return;
+      // The Tab key went down elsewhere and comes up on our control, first of all keys: the user has come in with it. Not from another
+      // tab or window of the system, whose keys are held together with Tab.
+      if (came && e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey && ui?.shadow.activeElement) chosen = held = ui.shadow.activeElement as HTMLElement;
+      if (e.key !== 'Shift') came = false;
       way = false;
       if (e.key !== 'Escape' || !ourEsc) return;
       ourEsc = false;
       e.stopImmediatePropagation();
     }, { capture: true });
-    // the keyup goes to another window, tab or frame
-    ctx.addEventListener(window, 'blur', () => { way = ourEsc = false; });
+    on(window, 'scroll', () => { if (view.icon && !view.panel && !settling) hideIcon(); }, { capture: true, passive: true });
 
-    ctx.addEventListener(window, 'scroll', () => { if (view.icon && !view.panel && !settling) hideIcon(); }, { capture: true, passive: true });
+    let html = document.documentElement;
+    new MutationObserver(() => {
+      if (html === document.documentElement) return;
+      html = document.documentElement;
+      if (ui) {
+        setLayer();  // else close() goes back into <html>, which may not be there yet
+        actions.close();
+        ui.remove();
+        ui = uiP = chosen = held = spot = parent = undefined;
+      }
+      for (const add of wired) add();  // the same functions: those that are still there are not added again
+      if (import.meta.env.WXT_E2E === '1' && html) html.dataset.burbuja = 'loaded';
+    }).observe(document, { childList: true });
 
     /**
-     * The shortcut. The background asks the top frame first: it translates its own selection, or answers with the frame that the user is
-     * in, which then gets the message alone. So never two texts for one key press, and not an old selection in the frame of a mail, unless
-     * the user is in a frame that our script cannot run in: then the last frame that told is taken for it.
-     * By the focus, as far as it goes (it is in the address bar when the user has just been there, and the page can move it), and by
-     * the last press or key: trusted events, told by messages that a page can neither send nor see.
+     * The shortcut. The background asks the top frame first: it translates its own selection, or answers who gets the message instead,
+     * alone. So never two texts for one key press, and not an old selection in the frame of a mail.
+     * By the last press or key of the user: trusted events, told by messages that a page can neither send nor see. And by the focus,
+     * for the frames that our script cannot run in, which tell nothing. A text counts only if it was selected after the focus was last in
+     * another frame, or if its frame has kept the focus or lost it to the page or the browser itself. In doubt nothing is translated.
      */
-    const command = async (): Promise<number | undefined> => {
+    const command = async (only: CommandMsg['if']): Promise<CommandReply | undefined> => {
       const s = await settings.load();
-      const picked = hostExcluded(pageHost(), s.excludedHosts) ? null
-        : pickSelection(document, { ignoreEditable: false, maxChars: s.maxChars, host: ui?.shadowHost });
-      if (last && (last.at > used || !picked) && focusInFrame()) return last.frame;
-      if (picked) void open(picked);
+      const at = focusInFrame(), active = document.hasFocus();
+      if (only && !(active && (only === 'focus' || (told && !at)))) return;
+      const picked = selectedAt > awayAt && (!at || at === usedIn) && !hostExcluded(pageHost(), s.excludedHosts)
+        ? pickSelection(document, { ignoreEditable: false, maxChars: s.maxChars, host: ui?.shadowHost }) : null;
+      if (window === top && !only) {
+        // The last press was in a frame, or in here with the focus left there (a tool). Not if a newer text is selected here: the
+        // browser's own search does that, and tells nobody.
+        if (last && (last.at > used ? at || !picked || selectedAt < last.at : !picked && at)) {
+          if (at && active) return { frame: last.frame, if: 'focus' };  // it knows itself
+          // `at`: out of the page from there. Else the page has taken the focus back.
+          if (at ? last.el === at : !last.el && !last.gone) return { frame: last.frame };
+          return;
+        }
+        if (!picked && at && active) return { if: 'alone' };  // told nobody: we were not there yet
+      }
+      if (picked) void open(picked, true);
     };
     browser.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse: (r: unknown) => void) => {
       const m = raw as ToContent;
       if (import.meta.env.BROWSER !== 'firefox' && m?.type === 'agreed') return void agreed();
-      if (m?.type === 'last') last = { frame: m.frame, at: performance.now() };
+      if (m?.type === 'here') last = { frame: m.frame, at: performance.now() };
+      if (m?.type === 'left' && last?.frame === m.frame) {
+        // So it has had the focus until now. Out of the page, to the address bar or to another window; on to another frame, whose text we
+        // may never hear of; or the page has it.
+        const at = focusInFrame(), out = !document.hasFocus();
+        if (at && !out) last = undefined;
+        else { last.el = at; last.gone = false; }
+      }
+      if (m?.type === 'opened' && m.by !== me) elsewhere = true;
+      if (m?.type === 'outside' && m.by !== me && view.panel) {
+        before = undefined;  // as for a press in here
+        actions.close();
+      }
       if (m?.type !== 'command' || m.name !== 'translate-selection') return;
-      command().then(sendResponse, () => sendResponse(undefined));
+      command(m.if).then(sendResponse, () => sendResponse(undefined));
       return true;
     });
   },

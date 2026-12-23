@@ -69,7 +69,7 @@ Select text on any page, click the small icon and read the translation in a bubb
 
 ### Description
 
-Burbuja translates what you select, where you are reading it. A small bubble opens next to the text. It closes with Esc or with a click outside of it; for text in a frame of the page, a click inside that frame.
+Burbuja translates what you select, where you are reading it. A small bubble opens next to the text. It closes with Esc or with a click outside of it, but not with one in a frame of the page where add-ons cannot run.
 
 **How to use**
 
@@ -113,7 +113,7 @@ Selecciona texto en cualquier página, pulsa el icono y lee la traducción en un
 
 ### Descripción
 
-Burbuja traduce lo que seleccionas, donde lo estás leyendo. Se abre una pequeña burbuja junto al texto. Se cierra con Esc o con un clic fuera de ella; si el texto está en un marco de la página, con un clic dentro de ese marco.
+Burbuja traduce lo que seleccionas, donde lo estás leyendo. Se abre una pequeña burbuja junto al texto. Se cierra con Esc o con un clic fuera de ella, pero no con uno en un marco de la página donde los complementos no pueden funcionar.
 
 **Cómo se usa**
 

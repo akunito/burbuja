@@ -131,21 +131,27 @@ export function nest(layer: Element, n: Node, lost: { has(e: Element): boolean }
 
 /** The modal dialog with the focus. Ctrl+A in it gives a selection that starts at <body>, outside of it (measured in Zen; the text is
  *  only that of the dialog, the rest of the page is inert). */
-export function focusedModal(): Element | undefined {
+export const focusedModal = (): Element | undefined => layerOf(focused(), ':modal');
+
+/** The element with the focus, also in open shadow roots. */
+export function focused(): Element | null {
   let a = document.activeElement;
   while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
-  return layerOf(a, ':modal');
+  return a;
 }
 
-/** The focus of this document is in a frame, also in one inside of a closed shadow root: extensions may look into those. */
-export function focusInFrame(): boolean {
+/** The frame that the focus of this document is in, also one inside of a closed shadow root: extensions may look into those. */
+export function focusInFrame(): Element | undefined {
   let a = document.activeElement;
   for (let r; a && (r = openOrClosed(a)?.activeElement); ) a = r;
-  return !!a && /^(?:i?frame|object|embed)$/.test(a.localName);
+  return a && /^(?:i?frame|object|embed)$/.test(a.localName) ? a : undefined;
 }
-const openOrClosed = (e: Element): ShadowRoot | null | undefined =>
-  import.meta.env.BROWSER === 'firefox' ? (e as Element & { openOrClosedShadowRoot: ShadowRoot | null }).openOrClosedShadowRoot
-    : e instanceof HTMLElement ? (browser as { dom?: { openOrClosedShadowRoot(e: Element): ShadowRoot | null } }).dom?.openOrClosedShadowRoot(e) : null;
+const openOrClosed = (e: Element): ShadowRoot | null | undefined => {
+  if (import.meta.env.BROWSER === 'firefox') return (e as Element & { openOrClosedShadowRoot: ShadowRoot | null }).openOrClosedShadowRoot;
+  try {
+    return e instanceof HTMLElement ? (browser as { dom?: { openOrClosedShadowRoot(e: Element): ShadowRoot | null } }).dom?.openOrClosedShadowRoot(e) : null;
+  } catch { return null; }  // the add-on was updated under an open page: it throws there, in the middle of a key or press that is to close the bubble
+};
 
 /** The host whose exclusion counts here. about:blank and srcdoc frames have no hostname, but the origin of the page that made
  *  them. In a sandbox they have not even that: neither browser runs content scripts there (measured in Zen and Brave). */
@@ -173,6 +179,16 @@ export function place(r: Picked['rect'], w: number, h: number, vw: number, vh: n
 /** Nearest position that keeps a w×h box inside the viewport; a box that does not fit sticks to the top left margin. */
 export function clampBox(left: number, top: number, w: number, h: number, vw: number, vh: number, margin = 8): { left: number; top: number } {
   return { left: Math.max(margin, Math.min(left, vw - margin - w)), top: Math.max(margin, Math.min(top, vh - margin - h)) };
+}
+
+/** In viewport px. */
+export interface Box { left: number; top: number; right: number; bottom: number }
+
+/** The point is in one of `boxes`. A finger is taken for the control next to it. */
+export function inBoxes(boxes: readonly Box[], x: number, y: number, pointer: string): boolean {
+  const m = pointer === 'touch' ? 12 : 1;
+  for (const b of boxes) if (x >= b.left - m && x <= b.right + m && y >= b.top - m && y <= b.bottom + m) return true;
+  return false;
 }
 
 /** Our `left`/`top` px in viewport px: where they start and their size (0, 0, 1 unless <html> has a transform or a zoom), and

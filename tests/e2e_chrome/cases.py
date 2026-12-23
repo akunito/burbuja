@@ -17,7 +17,7 @@ MOCK = None
 
 # Chrome has no data-collection consent: the key is saved without a prompt (deepl_key below)
 FIREFOX_ONLY = {'options_deepl_consent', 'deepl_first_without_consent'}
-CONSENT = ['consent_button', 'consent_refused', 'consent_page_closed', 'consent_one_page', 'consent_other_tab', 'consent_other_text', 'consent_last_tab', 'consent_updated', 'consent_by_keyboard', 'consent_in_dialog', 'consent_worker_stopped', 'consent_listen', 'consent_not_for_test', 'consent_not_from_page', 'consent_incognito', 'consent_looks']
+CONSENT = ['consent_button', 'consent_refused', 'consent_page_closed', 'consent_one_page', 'consent_other_tab', 'consent_other_text', 'consent_last_tab', 'consent_updated', 'consent_by_keyboard', 'consent_in_dialog', 'consent_in_frame', 'consent_worker_stopped', 'consent_listen', 'consent_not_for_test', 'consent_not_from_page', 'consent_incognito', 'consent_looks']
 OWN = ['shields', 'strict_csp', 'copy_on_http', 'shortcut_key', 'listen_fallback', 'excluded_subdomains', 'deepl_key', 'key_hidden_from_pages', 'sw_stopped', 'sw_stopped_settings', 'sw_stopped_deepl', 'sw_stopped_listen', *CONSENT, 'updated_under_open_page']
 ALL = [n for n in zen.ALL if n not in FIREFOX_ONLY] + [n for n in more.ALL if n not in more.FIREFOX_ONLY] + OWN
 BLOCKED = zen.BLOCKED
@@ -45,6 +45,8 @@ def setup(d, ext_id, mock):
     zen.click_twice = click_twice
     more.ADDRESS_BAR = (False,)  # no such focus over CDP
     more.refuse_saves = refuse_saves
+    more.worker_stops = stop_worker
+    more.click_in = click_in
     more.slow_saves = slow_saves
     more.own_errors = lambda d: []  # run.py looks after every case
     more.color_scheme = lambda d, scheme: d.cdp('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-color-scheme', 'value': scheme or ''}]})
@@ -66,8 +68,8 @@ def command_page(d, path):
     page = d.current_window_handle
 
     def send(delay=0):
-        d.pipe.send('Runtime.evaluate', {'expression': "{ const say = (tab, frameId) => chrome.tabs.sendMessage(tab, { type: 'command', name: 'translate-selection' }, { frameId })"
-                    ".then((f) => { if (f && !frameId) say(tab, f); }, () => {}); setTimeout(async () => { for (const t of await chrome.tabs.query({})) say(t.id, 0); }, %d) }" % delay}, ext_session)
+        d.pipe.send('Runtime.evaluate', {'expression': "{ const say = (tab, to, only) => chrome.tabs.sendMessage(tab, { type: 'command', name: 'translate-selection', if: only }, to);"
+                    " setTimeout(async () => { for (const t of await chrome.tabs.query({})) say(t.id, { frameId: 0 }).then((r) => { if (r) say(t.id, r.frame ? { frameId: r.frame } : {}, r.if); }).catch(() => {}); }, %d) }" % delay}, ext_session)
     try:
         d.get(f'{PAGES}/{path}')
         yield send
@@ -287,6 +289,11 @@ def key_hidden_from_pages(d):
 
 def workers(d):
     return [t['targetId'] for t in d.targets('service_worker') if EXT_ID in t['url']]
+
+
+def click_in(d, frame, x, y, times):
+    r = more.rect(d, d.find_element(By.ID, frame))
+    more.click_at(d, r[0] + x, r[1] + y, times)
 
 
 def stop_worker(d):
@@ -750,6 +757,24 @@ def consent_in_dialog(d):
         agree(d)
         wait_result(d)
         assert not d.execute_script("return document.getElementById('chk').checked"), 'the button pressed the label around the dialog'
+
+
+def consent_in_frame(d):
+    """The question in a frame, which has taken the focus there, closed by a press in the page: the focus stays in the page."""
+    with without_consent(d):
+        more.frames_page(d)
+        d.execute_script("const i = document.createElement('input'); i.id = 'top'; i.style.cssText = 'position:absolute;left:600px;top:600px;width:200px;height:30px'; document.body.append(i)")
+        more.in_field(d)
+        before = d.execute_script("return document.getElementById('plain').contentDocument.getElementById('field').value")
+        more.shortcut(d)
+        wait(d, lambda: more.in_frame(d, 'plain', '[data-testid=ask]'), 3, 'no question')
+        time.sleep(0.3)
+        more.click_at(d, 650, 615)
+        wait(d, lambda: more.panels(d) == [], 2, 'a press in the page does not close the bubble')
+        time.sleep(0.2)
+        ActionChains(d).send_keys('xyz').perform()
+        got = d.execute_script("return [document.getElementById('top').value, document.getElementById('plain').contentDocument.getElementById('field').value]")
+        assert got == ['xyz', before], f'what is typed goes to {got}'
 
 
 def consent_by_keyboard(d):

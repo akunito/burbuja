@@ -48,18 +48,20 @@ export const CONSENT_KEY = 'consent';
 export const CONSENT_VERSION = 1;
 
 const PLAIN_HOST = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/;
+/** What `https//example.com`, `http:/example.com` and the like leave as the name: it would exclude nothing, and nobody would know. */
+const SLIP = /^https?$/;
 /**
  * The host that a line of the list of excluded sites means, written as location.hostname has it: also for a whole address, a port, a
  * path, `*.host` and a name with other letters than ASCII. undefined: not a site.
  */
 export function siteOf(line: string): string | undefined {
   const x = line.trim().toLowerCase();
-  if (PLAIN_HOST.test(x)) return x;  // nearly always, and in every page: new URL() only for the others
+  if (PLAIN_HOST.test(x)) return SLIP.test(x) ? undefined : x;  // nearly always, and in every page: new URL() only for the others
   const rest = x.replace(/^[a-z*][a-z0-9*.+-]*:\/\//, '').replace(/^\*?\./, '');
   if (!rest || /^[/\\]/.test(rest)) return;  // file:///home would become the host `home`
   try {
     const u = new URL(`http://${rest}`), h = u.hostname.replace(/\.$/, '');
-    return !u.username && (PLAIN_HOST.test(h) || h.startsWith('[')) ? h : undefined;
+    return !u.username && !SLIP.test(h) && (PLAIN_HOST.test(h) || h.startsWith('[')) ? h : undefined;
   } catch { /* spaces, an impossible port… */ }
 }
 /** What cannot be read stays as it is: it excludes nothing, and the options page says so. */

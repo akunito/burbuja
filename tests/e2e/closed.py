@@ -101,6 +101,23 @@ def check(d, mock, has_root, find):
         do('focus', '[data-testid=to]')
         ActionChains(d).send_keys('f').perform()
         nothing('a letter for a select with the focus from the page')
+        do('focus', '.chip')
+        ActionChains(d).send_keys(Keys.ARROW_DOWN, Keys.ENTER).perform()
+        nothing('an arrow key and Enter on the engine button with the focus from the page')
+        click_at(d, *find('engine'))
+        do('focus', '.menu button')
+        ActionChains(d).send_keys(Keys.ARROW_DOWN, Keys.ENTER).perform()
+        nothing('the same in the engine menu, opened by the user')
+        click_at(d, *find('engine'))
+        # the focus is on the engine button by the user: an Enter closes its menu, wherever the page would like to have it
+        click_at(d, *find('engine'))
+        do('keys', 'ArrowDown,ArrowDown,ArrowDown')
+        ActionChains(d).send_keys(Keys.ENTER).perform()
+        nothing('arrow keys made by script in the engine menu, then Enter')
+        for what, events in (('Tab', 'keydown Tab,FOCUS,keyup Tab'), ('blur and focus of the window', 'blur,focus,FOCUS,keyup Tab')):
+            do('steps', events)
+            ActionChains(d).send_keys(Keys.ENTER).perform()
+            nothing(f'{what} made by script, the focus from the page on the swap button, then Enter')
         assert find('out'), 'the bubble is gone: nothing tested'
     click_at(d, *find('swap'))
     time.sleep(0.5)

@@ -2,13 +2,14 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import type { TargetedPointerEvent } from 'preact';
+import type { TargetedKeyboardEvent, TargetedPointerEvent } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ChainResult } from '../../src/engines/chain';
 import { ENGINE_IDS, type EngineId } from '../../src/engines/types';
 import { ENGINE_LABEL, errText, t } from '../../src/i18n';
-import type { Picked } from '../../src/selection';
-import { clampBox, frame, place } from '../../src/selection';
+import { oncePerFrame } from '../../src/frames';
+import type { Box, Picked } from '../../src/selection';
+import { type Frame, clampBox, frame, place } from '../../src/selection';
 
 export interface PanelState {
   text: string;
@@ -23,9 +24,6 @@ export interface PanelState {
   enginesEnabled: readonly EngineId[];
 }
 
-/** In viewport px. */
-export interface Box { left: number; top: number; right: number; bottom: number }
-
 export interface ViewState {
   theme: 'dark' | 'light';
   icon?: { x: number; y: number };
@@ -37,13 +35,19 @@ export interface ViewState {
   showDict: boolean;
   langs: readonly { code: string; name: string }[];
   langName: (code: string) => string;
+  /** The control where the bubble begins. */
+  first?: HTMLElement;
+  /** Set while the engine menu is open. */
+  closeMenu?: () => void;
 }
 
 export interface Actions {
   /** The user pressed this control where we show it. Every handler asks first. */
   meant(e: MouseEvent): boolean;
-  /** Puts the focus on a control of ours where the user has just been. */
-  focus(el: HTMLElement): void;
+  /** A key pressed on this control counts: the user has gone to it. */
+  went(el: EventTarget | null): boolean;
+  /** Puts the focus on a control of ours where the user has just been, or not they (`users`). */
+  focus(el: HTMLElement, users?: boolean): void;
   openFromIcon(): void;
   setFrom(code: string): void;
   setTo(code: string): void;
@@ -69,6 +73,8 @@ const I = {
 
 // The limits of bubble.css, in our px: a page that restyles the bubble does not enlarge where a click counts.
 const MAX_W = 400, MAX_H = 380, MAX_MENU_W = 260, MAX_ENTRY_H = 40;
+/** Bars, footer and the text's min-height: in a window with less room than this they get thinner (.low), or the footer would be cut off. */
+const LOW = 148;
 
 const press = (a: Actions, f: () => void) => (e: MouseEvent) => { if (a.meant(e)) f(); };
 const onControl = (e: Event) => !!(e.target as Element).closest('select,button,.menu');
@@ -121,9 +127,12 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
   const ref = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const chip = useRef<HTMLButtonElement>(null);
+  const first = useRef<HTMLSelectElement>(null);
+  const goTo = useRef<number>();  // the entry of the menu to go to as soon as it is there
   // both in viewport px, not in ours (frame())
   const at = useRef({ left: 0, top: 0 });
   const moved = useRef<{ left: number; top: number }>();  // where the user dropped the bubble
+  const placed = useRef<Frame>();
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const r = p.result;
@@ -137,7 +146,11 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
     const el = ref.current;
     if (!el?.offsetWidth) return;  // not displayed: the page's dialog with us in it was closed a moment ago
     const f = frame((el.getRootNode() as ShadowRoot).host);
-    el.style.maxWidth = `${(f.vw - 16) / f.k}px`;  // 100vw has the page's scrollbar in it
+    placed.current = f;
+    el.style.maxWidth = `${(f.vw - 16) / f.k}px`;  // 100vw and 100vh have the page's scrollbars in them
+    const room = (f.vh - 16) / f.k;
+    el.style.maxHeight = `${Math.min(MAX_H, room)}px`;
+    el.classList.toggle('low', room < LOW);
     const m = moved.current;
     const w = Math.min(el.offsetWidth, MAX_W) * f.k, h = Math.min(el.offsetHeight, MAX_H) * f.k;
     const p = at.current = m ? clampBox(m.left, m.top, w, h, f.vw, f.vh) : place(anchor, w, h, f.vw, f.vh);
@@ -154,8 +167,42 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
     const left = p.left + 8 * f.k;
     s.at.push({ left, top, right: left + Math.min(list.offsetWidth, MAX_MENU_W) * f.k, bottom: top + mh });
   };
-  useLayoutEffect(put);
-  useEffect(() => { addEventListener('resize', put); return () => removeEventListener('resize', put); }, []);
+  const items = () => [...menuRef.current?.querySelectorAll<HTMLElement>('button') ?? []];
+  useLayoutEffect(() => {
+    put();
+    s.first = first.current!;
+    const list = items();
+    s.closeMenu = list.length ? () => {
+      const on = (list[0]!.getRootNode() as ShadowRoot).activeElement as HTMLElement | null;
+      if (on && list.includes(on)) a.focus(chip.current!, a.went(on));
+      setMenu(false);
+    } : undefined;
+    const to = goTo.current !== undefined && list.at(goTo.current);
+    if (to) a.focus(to);
+    goTo.current = undefined;
+  });
+  useEffect(() => {
+    // <html> with a transform, `contain` or a perspective takes us along when the page scrolls: a click would come where we are not.
+    const follow = oncePerFrame(() => {
+      const el = ref.current, was = placed.current;
+      if (!el || !was) return;
+      const f = frame((el.getRootNode() as ShadowRoot).host);
+      if (f.x !== was.x || f.y !== was.y) put();
+    });
+    addEventListener('resize', put);
+    addEventListener('scroll', follow.ask, { passive: true });
+    return () => { removeEventListener('resize', put); removeEventListener('scroll', follow.ask); follow.cancel(); };
+  }, []);
+
+  /** Arrow keys, Home and End in the engine menu; an arrow on its button opens it. */
+  const menuKeys = (e: TargetedKeyboardEvent<HTMLElement>) => {
+    const k = e.key, down = k === 'ArrowDown', up = k === 'ArrowUp';
+    if (!(down || up || (menu && (k === 'Home' || k === 'End'))) || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || !e.isTrusted || !a.went(e.target)) return;
+    e.preventDefault();
+    const list = items(), i = list.indexOf(e.target as HTMLElement), n = list.length;
+    if (!n) { goTo.current = down ? 0 : -1; setMenu(true); }
+    else a.focus(list[k === 'Home' ? 0 : k === 'End' ? n - 1 : down ? (i + 1) % n : (i > 0 ? i : n) - 1]!);
+  };
 
   const drag = (e: TargetedPointerEvent<HTMLDivElement>) => {
     const el = ref.current;
@@ -197,7 +244,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
     >
       <div class="bar" onPointerDown={drag} onMouseDown={keepSelection}>
         <span class="grip" aria-hidden="true">{I.grip}</span>
-        <select class="from" aria-label={t('uiSource')} title={t('uiSource')} data-testid="from" value={p.from} onChange={(e) => { if (e.isTrusted) a.setFrom(e.currentTarget.value); }}>
+        <select class="from" ref={first} aria-label={t('uiSource')} title={t('uiSource')} data-testid="from" value={p.from} onChange={(e) => { if (e.isTrusted) a.setFrom(e.currentTarget.value); }}>
           <option value="auto">{detected ? t('uiDetected', s.langName(detected)) : t('uiAutoDetect')}</option>
           {s.langs.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
         </select>
@@ -237,12 +284,12 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
 
       <div class="foot" onPointerDown={drag} onMouseDown={keepSelection}>
         {r?.ok && (
-          <button class="chip" ref={chip} data-testid="engine" title={t('uiEngine', ENGINE_LABEL[r.engine])} aria-haspopup="menu" aria-expanded={menu} onClick={press(a, () => setMenu(!menu))}>
+          <button class="chip" ref={chip} data-testid="engine" title={t('uiEngine', ENGINE_LABEL[r.engine])} aria-haspopup="menu" aria-expanded={menu} onKeyDown={menuKeys} onClick={press(a, () => setMenu(!menu))}>
             {ENGINE_LABEL[r.engine]} <span aria-hidden="true">▾</span>
           </button>
         )}
         {menu && r?.ok && (
-          <div class="menu" role="menu" ref={menuRef}>
+          <div class="menu" role="menu" ref={menuRef} onKeyDown={menuKeys}>
             {ENGINE_IDS.filter((id) => p.enginesEnabled.includes(id)).map((id) => (
               <button role="menuitem" key={id} data-engine={id} aria-current={id === r.engine} onClick={press(a, () => { a.focus(chip.current!); setMenu(false); a.useEngine(id); })}>{ENGINE_LABEL[id]}</button>
             ))}

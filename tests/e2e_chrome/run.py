@@ -14,6 +14,11 @@ CSP = "default-src 'none'; script-src 'none'; style-src 'none'; img-src 'none'; 
 class Pages(SimpleHTTPRequestHandler):
     """tests/e2e/pages; the same files under /csp/ with a policy that forbids everything."""
 
+    def do_GET(self):
+        if self.path == '/slow.js':  # keeps the page around it from being loaded
+            time.sleep(2.5)
+        super().do_GET()
+
     def translate_path(self, path):
         return super().translate_path(path.removeprefix('/csp'))
 

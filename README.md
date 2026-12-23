@@ -85,7 +85,8 @@ Updates arrive by themselves, like for any other add-on. Version 0.1.0 checks `u
 | | |
 |---|---|
 | select text, click the icon | open the bubble |
-| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | translate the selection without the icon (change it in *about:addons* → gear menu → *Manage Extension Shortcuts*). In Chrome and Brave: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd>, changed in *chrome://extensions/shortcuts* |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | translate the selection without the icon (change it in *about:addons* → gear menu → *Manage Extension Shortcuts*). In Chrome and Brave: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd>, changed in *chrome://extensions/shortcuts*. If you have been in a frame of the page since you selected the text, it does nothing: select the text again |
+| <kbd>Tab</kbd> after that shortcut | go into the bubble; <kbd>Esc</kbd> takes you back to where you were. Until then the cursor stays in the page; only the question about your data, the first time in Chrome and Brave, takes it at once. In the engine menu: <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd> |
 | source / target menus | change the detected language or the target; the text is translated again |
 | ⇄ | swap the languages and translate the result back |
 | engine chip (*Google ▾*) | which engine answered; its menu re-runs the text with another one |
@@ -93,7 +94,7 @@ Updates arrive by themselves, like for any other add-on. Version 0.1.0 checks `u
 | ⧉ | copy the translation |
 | ⚙ | open the options |
 | drag the top bar or the footer | move the bubble; it stays there, always inside the window, until you close it or translate another selection |
-| <kbd>Esc</kbd>, a click outside (in the same frame of the page), or ✕ | close the bubble |
+| <kbd>Esc</kbd>, a click outside, or ✕ | close the bubble. A click in a frame of the page where add-ons cannot run does not |
 
 ## Engines and fallback
 

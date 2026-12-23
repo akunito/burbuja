@@ -16,13 +16,14 @@ from tests.e2e.cases import PAGES, box, free_area, near, open_panel, opt, q, rec
 MOCK = None  # the engines' stand-in; the runner sets it, None with live engines
 
 # Selected or translated by some case. None of it may ever be in a console or on disk.
-TEXTS = ('Dzień dobry', 'jak się masz', 'Buenos días', 'Dobranoc', 'Dziękuję', 'Pociąg', 'Mañana vamos', 'Good morning everyone')
+TEXTS = ('Dzień dobry', 'jak się masz', 'Buenos días', 'Dobranoc', 'Dziękuję', 'Pociąg', 'Mañana vamos', 'Good morning everyone', 'Do widzenia', 'Este es el final', 'Dobranoc', 'Czytaj')
 
 FIREFOX_ONLY = ['shortcut_key_zen', 'copied_text']
 ALL = ['nothing_on_disk', 'excluded_everywhere', 'frames', 'not_html', 'settings_obeyed', 'target_in_bubble', 'second_language', 'already_in_target', 'late_answer', 'retry_then_second_google',
        'google_hangs_icon_goes', 'switched_off_not_asked', 'icon_follows', 'made_up_events', 'gear', 'theme_system', 'bubble_at_the_edges',
        'number_held', 'number_left_at_once', 'clicks_left_at_once', 'save_refused', 'key_saved_while_refused', 'save_too_long',
-       'one_frame', 'excluded_formats', 'excluded_list_of_before', 'div_modal', 'listen_ends', 'close_cancels', 'two_tests', 'by_keyboard', 'focus_kept_without_scroll', 'color_schemes', *FIREFOX_ONLY]
+       'one_frame', 'excluded_formats', 'excluded_list_of_before', 'div_modal', 'listen_ends', 'close_cancels', 'two_tests', 'by_keyboard', 'shortcut_then_tab', 'engine_menu_keys', 'tab_from_a_frame', 'engine_menu_above', 'listen_all', 'press_around_a_frame', 'low_frame', 'frame_written_again', 'scrolled_with_transform',
+       'frame_of_no_script', 'focus_taken_back', 'late_page', 'page_of_no_script', 'frame_used_again', 'typing_elsewhere', 'two_frames_in_a_frame', 'frame_in_root_only', 'listen_then_change', 'host_taken_out', 'focus_kept_without_scroll', 'color_schemes', *FIREFOX_ONLY]
 
 
 # --- done otherwise in Chrome
@@ -578,17 +579,12 @@ def panels(d):
     """Where a bubble is open."""
     return d.execute_script("""
         const has = (doc) => !!doc?.querySelector('burbuja-ui')?.shadowRoot.querySelector('[data-testid=panel]');
-        return [...(has(document) ? ['page'] : []), ...['plain', 'blank', 'srcdoc'].filter((i) => has(document.getElementById(i).contentDocument)), ...(has(window.inRoot?.contentDocument) ? ['root'] : [])];""")
+        return [...(has(document) ? ['page'] : []), ...['plain', 'blank', 'srcdoc'].filter((i) => has(document.getElementById(i)?.contentDocument)), ...(has(window.inRoot?.contentDocument) ? ['root'] : [])];""")
 
 
 def one_frame(d):
     """The shortcut with something selected in several frames: only the frame the user is in translates. An old selection in
     another one, of a mail for example, is never sent."""
-    def tool(d, selects=False):
-        """A button of the page: a press on it leaves the focus in the frame. selects: and it selects a text of the page."""
-        d.execute_script("""const b = document.createElement('button'); b.textContent = 'Bold'; b.style.cssText = 'position:absolute;left:600px;top:600px;width:80px;height:30px';
-            b.onmousedown = (e) => e.preventDefault(); if (arguments[0]) b.onclick = () => getSelection().selectAllChildren(document.getElementById('pl')); document.body.append(b);""", selects)
-        click_at(d, 640, 615)
     root = lambda d: click_at(d, 610, 305, 3)
     page, plain, blank = (lambda d: select_paragraph(d, 'pl')), (lambda d: select_in_frame(d, 'plain')), (lambda d: select_in_frame(d, 'blank'))
     with base.options_and_page(d, 'frames.html'):
@@ -610,6 +606,403 @@ def one_frame(d):
                 shortcut(d, bar)
                 time.sleep(0.6)
                 assert panels(d) == [want], f'{what}{", focus in the address bar" if bar else ""}: bubbles in {panels(d)}, expected {want}'
+
+
+BOXED = """
+    const f = document.createElement('iframe'); f.id = 'boxed'; f.sandbox = ''; f.srcdoc = '<p style="margin:20px">Do widzenia, moja droga.</p>'; f.style.cssText = 'left:510px;top:250px';
+    document.body.append(f);"""
+
+
+def by_shortcut(d, *steps, bar=False, keys=False):
+    """Where the bubbles are after these steps on frames.html and the shortcut. keys: the page gets its keys too, as from a real keyboard
+    (what WebDriver presses in the browser's window never reaches it)."""
+    frames_page(d)
+    d.execute_script(BOXED)
+    time.sleep(0.3)
+    for step in steps:
+        step(d)
+        time.sleep(0.2)
+    if keys:
+        ActionChains(d).key_down(Keys.ALT).key_down(Keys.SHIFT).key_up(Keys.SHIFT).key_up(Keys.ALT).perform()
+        time.sleep(0.05)
+    shortcut(d, bar)
+    time.sleep(0.6)
+    return panels(d)
+
+
+def in_page(d):
+    select_paragraph(d, 'pl')
+
+
+def drag_in_page(d):
+    """One press only: at that moment the focus is still where it was."""
+    r = rect(d, d.find_element(By.ID, 'pl'))
+    y = (r[1] + r[3]) / 2
+    base.press_drag(d, (r[0] + 1, y), (r[0] + 90, y), (r[0] + 180, y))
+    assert d.execute_script('return getSelection().toString()'), 'nothing selected in the page'
+
+
+def in_plain(d):
+    select_in_frame(d, 'plain')
+
+
+def in_boxed(d):
+    r = rect(d, d.find_element(By.ID, 'boxed'))
+    click_at(d, r[0] + 100, r[1] + 33, 3)
+
+
+def in_field(d):
+    r = d.execute_script("const o = document.getElementById('plain').getBoundingClientRect(), r = document.getElementById('plain').contentDocument.getElementById('field').getBoundingClientRect(); return [o.left + r.left, o.top + r.top]")
+    click_at(d, r[0] + 20, r[1] + 12, 2)
+    assert d.execute_script("const f = document.getElementById('plain').contentDocument.getElementById('field'); return f.selectionEnd > f.selectionStart"), 'nothing selected in the field'
+
+
+def in_top_field(d):
+    d.execute_script("const i = document.createElement('input'); i.id = 'top'; i.value = 'Dobranoc'; i.style.cssText = 'position:absolute;left:600px;top:600px;width:200px;height:30px'; document.body.append(i)")
+    click_at(d, 620, 616, 2)
+    assert d.execute_script("const f = document.getElementById('top'); return f.selectionEnd > f.selectionStart"), 'nothing selected in the field'
+
+
+def grab(d):
+    """The page takes the focus."""
+    d.execute_script("const b = document.createElement('button'); b.style.cssText = 'position:absolute;left:600px;top:600px'; document.body.append(b); b.focus()")
+    assert d.execute_script('return document.activeElement.localName') == 'button', 'the page did not get the focus: nothing tested'
+
+
+def back_to_plain(d):
+    """The page puts the focus back into the frame, as an editor may."""
+    d.execute_script("const f = document.getElementById('plain'); f.focus(); f.contentWindow.focus()")
+    time.sleep(0.2)
+    assert d.execute_script('return document.activeElement.id') == 'plain', 'the frame did not get the focus: nothing tested'
+
+
+def tool(d, selects=False):
+    """A button of the page: a press on it leaves the focus in the frame. selects: and it selects a text of the page."""
+    d.execute_script("""const b = document.createElement('button'); b.textContent = 'Bold'; b.style.cssText = 'position:absolute;left:600px;top:600px;width:80px;height:30px';
+        b.onmousedown = (e) => e.preventDefault(); if (arguments[0]) b.onclick = () => getSelection().selectAllChildren(document.getElementById('pl')); document.body.append(b);""", selects)
+    click_at(d, 640, 615)
+
+
+def tool_selects(d):
+    tool(d, True)
+
+
+def address_bar(d):
+    """Zen only: the focus out of the page. Then a click by window_click, as WebDriver's own does not bring it back first."""
+    with d.context(d.CONTEXT_CHROME):
+        d.execute_script('window.focus(); gURLBar.focus()')
+
+
+def window_click(d, x, y, times=1):
+    """In the browser's window, at this point of the page: Zen's window takes it to the page as it does with a real one."""
+    with d.context(d.CONTEXT_CHROME):
+        r = d.execute_script('const r = gBrowser.selectedBrowser.getBoundingClientRect(); return [r.left, r.top]')
+        click_at(d, r[0] + x, r[1] + y, times)
+
+
+def boxed_from_bar(d):
+    r = rect(d, d.find_element(By.ID, 'boxed'))
+    address_bar(d)
+    time.sleep(0.2)
+    window_click(d, r[0] + 100, r[1] + 33, 3)
+    time.sleep(0.2)
+    at = d.execute_script('return [document.hasFocus(), document.activeElement.id]')
+    assert at == [True, 'boxed'], f'the click did not reach the frame: {at}'
+
+
+def fake_blur(d):
+    d.execute_script("const w = document.getElementById('plain').contentWindow; w.dispatchEvent(new w.FocusEvent('blur'))")
+
+
+def fake_focus(d):
+    d.execute_script("dispatchEvent(new FocusEvent('focus')); dispatchEvent(new FocusEvent('blur'))")
+
+
+def bare_shift(d):
+    ActionChains(d).key_down(Keys.SHIFT).key_up(Keys.SHIFT).perform()
+    time.sleep(0.4)
+
+
+def shift_and_boxed(d):
+    ActionChains(d).key_down(Keys.SHIFT).send_keys(Keys.ARROW_LEFT).key_up(Keys.SHIFT).perform()
+    in_boxed(d)
+    time.sleep(0.4)
+
+
+def frame_of_no_script(d):
+    """The user selects in a frame that no add-on may run in, a sandbox without an origin. We cannot translate that, and an older text of
+    another frame, or of the page, is not what the shortcut means."""
+    bad = []
+    with canned(), base.options_and_page(d, 'frames.html'):
+        for bar in ADDRESS_BAR:
+            for what, steps, want in (('old in a frame', (in_plain, in_boxed), []), ('old in the page', (in_page, in_boxed), []), ('old in both', (in_plain, in_page, in_boxed), []), ('there, the page and there again', (in_boxed, drag_in_page, in_boxed), []),
+                                      ('old in the page, then a tool of the page', (in_page, in_boxed, tool), []), ('old in both, then a tool of the page', (in_page, in_plain, in_boxed, tool), []),
+                                      ('the page takes the focus', (in_plain, in_boxed, grab), []), ('the page takes the focus, old in the page', (in_page, in_boxed, grab), []),
+                                      ('the page takes the focus twice', (in_plain, grab, in_boxed, grab), []), ('the page takes the focus and is left again', (in_plain, grab, in_boxed), []),
+                                      ('the page puts the focus back', (in_plain, in_boxed, back_to_plain), []), ('the page puts the focus back, then takes it', (in_plain, in_boxed, back_to_plain, grab), []),
+                                      ('left at once after a selection with the keys', (in_plain, shift_and_boxed, grab), []),
+                                      ('the frame says that it had the focus', (in_plain, in_boxed, grab, fake_blur), []),
+                                      *([] if len(ADDRESS_BAR) < 2 else [('through the address bar', (in_plain, boxed_from_bar, grab), []), ('through the address bar, old in the page', (in_page, boxed_from_bar, grab), [])]),
+                                      ('and back to the frame', (in_plain, in_boxed, in_plain), ['plain']), ('and back to the page', (in_plain, in_boxed, in_page), ['page'])):
+                got = by_shortcut(d, *steps, bar=bar)
+                if got != want:
+                    bad.append(f'{what}{", focus in the address bar" if bar else ""}: bubbles in {got}, expected {want}')
+    assert not bad, bad
+
+
+def focus_taken_back(d):
+    """The page takes the focus out of the frame that the user has just selected in: the shortcut still means that text. Not if a text of
+    the page was selected after it by something that presses nothing there, as the browser's own search does."""
+    with canned(), base.options_and_page(d, 'frames.html'):
+        for what, steps, want in (('nothing else selected', (in_plain, grab), 'plain'), ('old in the page', (in_page, in_plain, grab), 'plain'), ('made up events of the page after it', (in_plain, grab, fake_focus), 'plain'),
+                                  ('new in the page', (in_plain, grab, lambda d: base.select_by_script(d, 'pl')), 'page')):
+            for bar, keys in [(b, False) for b in ADDRESS_BAR] + [(False, True)]:
+                got = by_shortcut(d, *steps, bar=bar, keys=keys)
+                assert got == [want], f'{what}{", focus in the address bar" if bar else ""}{", with the keys" if keys else ""}: bubbles in {got}, expected {want}'
+
+
+def late_page(d):
+    """The text is selected in a frame while the page around it is still loading, without our script."""
+    with base.options_and_page(d, 'basic.html'):
+        d.execute_script("location.href = 'late.html'")
+        ours = lambda sel: d.execute_script(f"return ({sel})?.documentElement?.dataset.burbuja === 'loaded'")
+        wait(d, lambda: ours("document.getElementById('plain')?.contentDocument"), 5, 'no content script in the frame')
+        time.sleep(0.2)
+        select_in_frame(d, 'plain')
+        time.sleep(0.2)
+        assert not ours('document'), 'the page had our script before: nothing tested'
+        wait(d, lambda: ours('document'), 6, 'no content script in the page')
+        shortcut(d)
+        time.sleep(0.6)
+        assert panels(d) == ['plain'], f'bubbles in {panels(d)}'
+
+
+def click_in(d, frame, x, y, times):
+    """In a frame of another origin than the page: WebDriver's events reach Zen's process of that one only from inside."""
+    d.switch_to.frame(frame)
+    click_at(d, x, y, times)
+    d.switch_to.default_content()
+
+
+def worker_stops(d):
+    """Only Chrome's does."""
+
+
+def page_of_no_script(d):
+    """A frame in a page that no content script runs in, one of an add-on, here our own settings. In Chrome also after the worker was
+    stopped, which had heard of the frame. And from there on to a frame that our script does not run in either."""
+    def add(d, box, left, name):
+        d.execute_script("""const f = document.createElement('iframe'); f.id = arguments[2]; f.style.cssText = `position:fixed;z-index:9;top:0;left:${arguments[1]}px;width:400px;height:420px;background:#fff`;
+            f.style.border = 0; if (arguments[0]) { f.sandbox = ''; f.srcdoc = arguments[0]; } else f.src = `http://127.0.0.1:8765/bye.html?${Date.now() % 1e4}`; document.body.append(f)""", box, left, name)
+    with canned(), base.options_and_page(d, 'basic.html'):
+        base.goto_options(d)
+        add(d, '', 0, 'bye')
+        add(d, '<p style="margin:20px">Do widzenia, moja droga.</p>', 420, 'boxed')
+        time.sleep(1)
+        click_in(d, 'bye', 100, 33, 3)
+        time.sleep(0.3)
+        worker_stops(d)
+        MOCK.full.clear()
+        shortcut(d)
+        time.sleep(0.8)
+        assert any('Do widzenia' in x for x in MOCK.full), f'nothing translated: {MOCK.full}'
+        # Other texts, above the bubble, and others in each run: for one that is in the cache nothing would be sent. That this one is sent
+        # shows that the press gets there.
+        click_in(d, 'bye', 100, 9, 3)
+        time.sleep(0.3)
+        shortcut(d)
+        time.sleep(0.8)
+        assert any('po raz drugi' in x for x in MOCK.full), f'the second text not sent: {[x[:200] for x in MOCK.full]}'
+        click_in(d, 'bye', 300, 9, 3)
+        click_in(d, 'boxed', 100, 33, 3)
+        time.sleep(0.3)
+        MOCK.full.clear()
+        shortcut(d)
+        time.sleep(0.8)
+        assert not MOCK.full, f'the text of the frame before was sent: {MOCK.full}'
+        # and the page puts the focus back into the first one, where the user has not been since (told = false)
+        d.execute_script("document.getElementById('bye').focus()")
+        time.sleep(0.3)
+        assert d.execute_script('return document.activeElement.id') == 'bye', 'the focus is not in the frame: nothing tested'
+        shortcut(d)
+        time.sleep(0.8)
+        assert not MOCK.full, f'the text of a frame that the page went back to was sent: {MOCK.full}'
+
+
+def frame_used_again(d):
+    """What makes a frame tell again that the user is in it: the first press after it had lost the focus, also where nothing gets selected
+    outside of a field (here(), told = false); and each new selection, as a tool of the page may have been pressed meanwhile without
+    taking the focus (here(true))."""
+    def more_keys(d):
+        ActionChains(d).key_down(Keys.SHIFT).send_keys(Keys.ARROW_LEFT).send_keys(Keys.ARROW_LEFT).key_up(Keys.SHIFT).perform()
+        time.sleep(0.4)
+    with canned(), base.options_and_page(d, 'frames.html'):
+        # grab: with the focus still in the frame, that alone would tell
+        for bar in ADDRESS_BAR:
+            for what, steps, want in (('a field in the frame, the page, the field again', (in_field, in_page, in_field), 'plain'),
+                                      ('in a frame, a tool of the page, on with the keys in the frame', (in_page, in_plain, tool, more_keys, grab), 'plain'),
+                                      ('in a frame, a tool of the page selects there', (in_plain, tool_selects), 'page'),
+                                      ('and then a key that selects nothing', (in_plain, tool_selects, bare_shift), 'page'),
+                                      ('in a frame, then in a field of the page', (in_plain, in_top_field), 'page'), ('in the page, then in a field of the frame', (in_page, in_field), 'plain')):
+                got = by_shortcut(d, *steps, bar=bar)
+                assert got == [want], f'{what}{", focus in the address bar" if bar else ""}: bubbles in {got}, expected {want}'
+
+
+def typing_elsewhere(d):
+    """The bubble of a frame was entered with Tab, then a press or Esc in the page closes it: the focus stays in the page, with what is typed."""
+    with canned(), base.options_and_page(d, 'frames.html'):
+        for how in ('a click', 'Esc'):
+            frames_page(d)
+            in_field(d)
+            before = d.execute_script("return document.getElementById('plain').contentDocument.getElementById('field').value")
+            d.execute_script("const i = document.createElement('input'); i.id = 'top'; i.style.cssText = 'position:absolute;left:600px;top:600px;width:200px;height:30px'; document.body.append(i)")
+            shortcut(d)
+            wait(d, lambda: in_frame(d, 'plain', '[data-testid=out]'), msg='no translation')
+            ActionChains(d).send_keys(Keys.TAB).perform()
+            assert d.execute_script("return !!document.getElementById('plain').contentDocument.querySelector('burbuja-ui').shadowRoot.activeElement"), 'Tab does not go into the bubble: nothing tested'
+            if how == 'Esc':
+                d.execute_script("document.getElementById('top').focus()")
+                time.sleep(0.2)
+                ActionChains(d).send_keys(Keys.ESCAPE).perform()
+            else:
+                click_at(d, 650, 615)
+            wait(d, lambda: panels(d) == [], 2, f'{how} in the page does not close the bubble')
+            time.sleep(0.2)
+            ActionChains(d).send_keys('xyz').perform()
+            got = d.execute_script("return [document.getElementById('top').value, document.getElementById('plain').contentDocument.getElementById('field').value]")
+            assert got == ['xyz', before], f'{how}: what is typed goes to {got}'
+
+
+def two_frames_in_a_frame(d):
+    """The frame with the old text and the one of no script are both in a third one: for the page the focus is in the same place."""
+    bad = []
+    with canned(), base.options_and_page(d, 'basic.html'):
+        n = 0
+        for steps in ('A B', 'A B grab', 'B A', *([] if len(ADDRESS_BAR) < 2 else ['A bar B', 'A B bar', 'A bar B bar', 'A bar B grab', 'A bar'])):
+            n += 1
+            d.get(f'{PAGES}/basic.html')
+            d.execute_script("""const p = document.createElement('iframe'); p.id = 'P'; p.style.cssText = 'position:fixed;left:0;top:300px;width:900px;height:260px;background:#fff';
+                p.srcdoc = `<body style="margin:0"><iframe id="A" style="position:absolute;left:0;top:0;width:420px;height:240px" srcdoc="<p style='margin:20px'>Do widzenia ${arguments[0]}, moja droga.</p>"></iframe><iframe sandbox style="position:absolute;left:440px;top:0;width:420px;height:240px" srcdoc="<p style='margin:20px'>Moja droga.</p>"></iframe>`; document.body.append(p)""", n)
+            wait(d, lambda: d.execute_script("return document.getElementById('P').contentDocument?.getElementById('A')?.contentDocument?.documentElement?.dataset.burbuja === 'loaded'"), 5, 'no content script in the frame')
+            time.sleep(0.3)
+            for s in steps.split():
+                click = click_at if len(ADDRESS_BAR) < 2 else window_click
+                {'A': lambda: click(d, 100, 335, 3), 'B': lambda: click(d, 540, 335, 3), 'bar': lambda: address_bar(d), 'grab': lambda: grab(d)}[s]()
+                time.sleep(0.3)
+            MOCK.full.clear()
+            shortcut(d)
+            time.sleep(0.7)
+            sent = any('Do widzenia' in x for x in MOCK.full)
+            if sent != (steps in ('B A', 'A bar')):
+                bad.append(f'{steps}: the text of A was {"" if sent else "not "}sent')
+    assert not bad, bad
+
+
+def frame_in_root_only(d):
+    """The only frame of the page is in a shadow root, where window.length does not count it."""
+    with base.options_and_page(d, 'basic.html'):
+        d.execute_script(FRAME_IN_ROOT, 'open')
+        wait(d, lambda: d.execute_script("return window.inRoot.contentDocument?.documentElement?.dataset.burbuja === 'loaded'"), 5, 'no content script in the frame')
+        assert d.execute_script('return window.length') == 0, 'counted: nothing tested'
+        open_panel(d, 'pl')
+        time.sleep(0.2)
+        click_at(d, 900, 420)
+        wait(d, lambda: panels(d) == [], 2, f'a press in the frame: bubbles in {panels(d)}')
+
+
+def press_around_a_frame(d):
+    """A press or Esc outside of the bubble closes it also when that is in another frame, and one inside of it does not."""
+    def bubble(f):
+        select_in_frame(d, f)
+        i = wait(d, lambda: in_frame(d, f, '[data-testid=icon]'), 3, f'no icon in the {f} frame')
+        click_at(d, i['x'], i['y'])
+        wait(d, lambda: in_frame(d, f, '[data-testid=out]'), msg=f'no translation in the {f} frame')
+        time.sleep(0.2)
+
+    def gone(how, f='plain'):
+        wait(d, lambda: panels(d) == [], 1.5, f'{how}: the bubble in {panels(d)} stays')
+    # not in the harness's first tab: messages from Zen's zen-empty-tab have no sender.tab (measured)
+    with base.options_and_page(d, 'frames.html'):
+        frames_page(d)
+        d.execute_script("const i = document.createElement('input'); i.id = 'top'; i.style.cssText = 'position:absolute;left:600px;top:600px'; document.body.append(i)")
+        for f in ('plain', 'blank'):
+            bubble(f)
+            i = in_frame(d, f, '[data-testid=copy]')
+            click_at(d, i['x'], i['y'])
+            time.sleep(0.3)
+            assert panels(d) == [f], f'a press in the bubble: bubbles in {panels(d)}'
+            click_at(d, 900, 700)
+            gone('a press on the page')
+        bubble('plain')
+        d.execute_script("document.getElementById('top').focus()")
+        time.sleep(0.2)
+        assert panels(d) == ['plain'], 'closed by the focus alone'
+        ActionChains(d).send_keys(Keys.ESCAPE).perform()
+        gone('Esc in the page')
+        bubble('plain')
+        r = rect(d, d.find_element(By.ID, 'srcdoc'))
+        click_at(d, r[0] + 300, r[1] + 200)
+        gone('a press in another frame')
+        open_panel(d, 'pl')
+        time.sleep(0.2)
+        click_at(d, r[0] + 480, 5)
+        gone('a press in a frame, the bubble in the page')
+        # the limit that README and the store texts name: we do not hear of a press in a frame of no script
+        frames_page(d)
+        d.execute_script(BOXED)
+        open_panel(d, 'pl')
+        time.sleep(0.3)
+        in_boxed(d)
+        time.sleep(0.4)
+        assert panels(d) == ['page'], 'closed by a press in a frame of no script: say so in README and the store texts'
+
+
+def low_frame(d):
+    """A frame of 300x120: one line of the translation and all of the buttons are inside, also above a scrollbar."""
+    for wide in (False, True):
+        frames_page(d)
+        d.execute_script("""const f = document.createElement('iframe'); f.id = 'low'; f.style.cssText = 'left:600px;top:300px;width:300px;height:120px;border:0'; f.srcdoc = arguments[0]; document.body.append(f)""",
+                         '<body style="margin:0"><p id="pl" style="margin:8px">Dzień dobry, jak się masz dzisiaj?</p>' + ('<div style="width:900px;height:1px"></div>' if wide else ''))
+        wait(d, lambda: d.execute_script("return document.getElementById('low').contentDocument?.documentElement?.dataset.burbuja === 'loaded'"), 5, 'no content script in the frame')
+        click_at(d, 660, 318, 3)
+        i = wait(d, lambda: in_frame(d, 'low', '[data-testid=icon]'), 3, 'no icon')
+        click_at(d, i['x'], i['y'])
+        wait(d, lambda: in_frame(d, 'low', '[data-testid=out]'), msg='no translation')
+        time.sleep(0.3)
+        d.save_screenshot(f'{base.OUT}/low-frame{"-wide" if wide else ""}.png')
+        bad = d.execute_script("""
+            const doc = document.getElementById('low').contentDocument, root = doc.querySelector('burbuja-ui').shadowRoot, v = doc.scrollingElement, out = [];
+            for (const e of root.querySelectorAll('.foot, .foot button, .bar select')) {
+              const r = e.getBoundingClientRect();
+              if (r.left < 0 || r.top < 0 || r.right > v.clientWidth || r.bottom > v.clientHeight) out.push(`${e.dataset.testid ?? e.className} ends at ${r.right}x${r.bottom} of ${v.clientWidth}x${v.clientHeight}`);
+            }
+            const b = root.querySelector('.body').getBoundingClientRect();
+            if (b.height < 20) out.push(`only ${b.height} px of text`);
+            return out;""")
+        assert not bad, bad
+        i = in_frame(d, 'low', '[data-testid=close]')
+        click_at(d, i['x'], i['y'])
+        wait(d, lambda: not in_frame(d, 'low', '[data-testid=panel]'), 2, 'the close button takes no click')
+
+
+def frame_written_again(d):
+    """document.open() after our script ran in the frame, before and after there was something of ours in it."""
+    frames_page(d)
+    for n in range(3):
+        d.execute_script("""const doc = document.getElementById('blank').contentDocument; doc.open(); doc.write('<p id="pl" style="margin:20px">Dzień dobry, jak się masz dzisiaj?</p>'); doc.close();""")
+        time.sleep(0.2)
+        select_in_frame(d, 'blank')
+        i = wait(d, lambda: in_frame(d, 'blank', '[data-testid=icon]'), 3, f'no icon after it was written {n + 1} times')
+        click_at(d, i['x'], i['y'])
+        wait(d, lambda: in_frame(d, 'blank', '[data-testid=out]'), msg='no translation')
+        time.sleep(0.2)
+        i = in_frame(d, 'blank', '[data-testid=copy]')
+        click_at(d, i['x'], i['y'])
+        wait(d, lambda: in_frame(d, 'blank', '.toast'), 2, 'a click on Copy does nothing')
+        n = d.execute_script("return document.getElementById('blank').contentDocument.querySelectorAll('burbuja-ui').length")
+        assert n == 1, f'{n} elements of ours'
+    ActionChains(d).send_keys(Keys.ESCAPE).perform()
+    wait(d, lambda: not in_frame(d, 'blank', '[data-testid=panel]'), 2, 'Esc does not close')
 
 
 # --- the page around
@@ -645,12 +1038,15 @@ def div_modal(d):
 
 class Canned(dict):
     """The recorded replies, a long translation of any other text, and the same sound for any words."""
+    text = 'Uno, dos y tres. ' * 60
 
     def get(self, k, default=None):
         if k in self:
             return self[k]
         if 'translate-pa' in k:
-            return {'status': 200, 'type': 'application/json', 'text': json.dumps({'translation': 'Uno, dos y tres. ' * 60, 'sourceLanguage': 'pl'})}
+            return {'status': 200, 'type': 'application/json', 'text': json.dumps({'translation': self.text, 'sourceLanguage': 'pl'})}
+        if 'edge.microsoft.com' in k:
+            return {'status': 200, 'type': 'application/json', 'text': json.dumps([{'detectedLanguage': {'language': 'pl', 'score': 1}, 'translations': [{'text': self.text, 'to': 'es'}]}])}
         if 'translate_tts' in k:
             return next(v for r, v in self.items() if 'translate_tts' in r)
         return default
@@ -694,6 +1090,54 @@ def listen_ends(d):
                 wait(d, lambda: voice() > n + 3, 5, 'no second listen')
 
 
+def listen_all(d):
+    """All of a long translation is read, not only what fits in one answer of the background."""
+    with canned():
+        MOCK.db.text = 'Uno, dos y tres. ' * 400 + 'Este es el final.'
+        d.get(f'{PAGES}/more.html')
+        own_text(d, 'late', 'Czytaj wszystko do końca.')
+        ask(d, 'late')
+        wait_result(d)
+        MOCK.full.clear()
+        q(d, '[data-testid=listen]').click()
+        voice = lambda: ''.join(x.split('&q=')[1].split('&')[0].strip() for x in list(MOCK.full) if 'translate_tts' in x)
+        # the second part of three while the first one is still read
+        wait(d, lambda: len(voice()) > 3500, 5, f'asked for {len(voice())} characters only')
+        said = voice().replace(' ', '')
+        assert MOCK.db.text.replace(' ', '').startswith(said), 'other text or another order'
+        q(d, '[data-testid=listen]').click()
+        time.sleep(0.3)
+        assert len(voice()) < 6700, 'the last part asked for before its time'
+
+
+def listen_then_change(d):
+    """Another language or engine while the translation is read aloud: the voice ends, with its requests, and the new one can be read."""
+    voice = lambda: sum('translate_tts' in x for x in list(MOCK.seen))
+    with canned():
+        MOCK.db.text = 'Uno, dos y tres. ' * 700
+        for how in ('language', 'engine'):
+            d.get(f'{PAGES}/more.html')
+            own_text(d, 'late', f'Czytaj i zmień: {how}.')
+            ask(d, 'late')
+            wait_result(d)
+            MOCK.seen.clear()
+            MOCK.late[:] = [0.2] * 6
+            q(d, '[data-testid=listen]').click()
+            wait(d, lambda: voice() >= 3, 5, 'listen asks for nothing')
+            MOCK.late.clear()
+            if how == 'language':
+                Select(q(d, '[data-testid=to]')).select_by_value('pt')
+            else:
+                base.open_menu(d)
+                q(d, '.menu [data-engine=bing]').click()
+            time.sleep(0.2)
+            n = voice()
+            time.sleep(1.5)
+            assert voice() == n, f'{how}: {voice() - n} pieces of the old translation asked for after the change'
+            b = q(d, '[data-testid=listen]')
+            assert b.is_enabled() and 'on' not in b.get_attribute('class').split(), f'{how}: the button still says {b.get_attribute("title")!r}'
+
+
 def close_cancels(d):
     """Closing the bubble gives the request up that is under way."""
     with canned():
@@ -709,10 +1153,16 @@ def close_cancels(d):
             MOCK.well()
 
 
+UNUSED = iter(('ca', 'da', 'fi', 'hu', 'ro', 'sk'))
+
+
 def two_tests(d):
     """Two engines tested at the same time: each says how it went."""
-    with canned():
+    # a language of each run: the background has the answers of the cases before
+    lang = next(UNUSED)
+    with canned(), settings(d, targetLang=lang):
         base.goto_options(d)
+        wait(d, lambda: value(d, '#target') == lang, 2, 'the language is not shown')
         MOCK.late[:] = [0.8]
         rows = d.find_elements(By.CSS_SELECTOR, '.engine')
         test = lambda r: r.find_element(By.XPATH, './/button[last()]').click()
@@ -739,9 +1189,10 @@ def excluded_formats(d):
             base.set_excluded(d, typed.replace('\n', Keys.ENTER))
             wait(d, lambda: value(d, '#excl') == shown, 2, f'{typed!r} is not shown as {shown!r}')
             assert not bad_sites(d), f'{typed!r}: {bad_sites(d)}'
-        base.set_excluded(d, Keys.ENTER.join(('127.0.0.1:8765', 'two words', 'me@example.com')))
+        base.set_excluded(d, Keys.ENTER.join(('127.0.0.1:8765', 'two words', 'https//example.com', 'me@example.com')))
         time.sleep(0.3)
-        assert value(d, '#excl') == '127.0.0.1\ntwo words\nme@example.com', value(d, '#excl')
+        assert value(d, '#excl') == '127.0.0.1\ntwo words\nhttps//example.com\nme@example.com', value(d, '#excl')
+        assert 'https//example.com' in bad_sites(d), f'a slip is taken for a site: {bad_sites(d)}'
         assert 'two words' in bad_sites(d) and 'me@example.com' in bad_sites(d) and '127.0.0.1' not in bad_sites(d), bad_sites(d)
         d.save_screenshot(f'{base.OUT}/excluded-bad.png')
         d.get(f'{PAGES}/basic.html')
@@ -800,6 +1251,144 @@ def by_keyboard(d):
     wait(d, lambda: q(d, '.menu'), 2, 'the button with the focus takes no key')
 
 
+def host_taken_out(d):
+    """The page takes our host out, or hides it, after the shortcut: the next Tab is the page's own, none is lost."""
+    with base.options_and_page(d, 'basic.html'):
+        for how in ('ours.remove()', "const x = document.createElement('div'); x.hidden = true; document.body.append(x); x.append(ours)"):
+            d.get(f'{PAGES}/basic.html')
+            d.execute_script("const b = document.createElement('button'); b.id = 'next'; document.getElementById('field').after(b); document.getElementById('field').value = 'Dzień dobry, jak się masz dzisiaj?'; document.getElementById('field').focus(); document.getElementById('field').select()")
+            shortcut(d)
+            wait_result(d)
+            d.execute_script(f"const ours = document.querySelector('burbuja-ui'); {how}")
+            time.sleep(0.2)
+            ActionChains(d).send_keys(Keys.TAB).perform()
+            assert (at := d.execute_script('return document.activeElement.id')) == 'next', f'{how}: Tab goes to {at!r}'
+
+
+def shortcut_then_tab(d):
+    """The shortcut leaves the caret and the text selected in a field alone (not the question before the consent: consent_in_dialog). The next Tab goes into the bubble, past every link of the page,
+    a key counts there, and Esc gives the focus back. After any other key, or a press, Tab is the page's own, as with a bubble opened with the mouse."""
+    def start():
+        d.execute_script("const f = document.getElementById('field'); f.value = 'Dzień dobry, jak się masz dzisiaj?'; f.focus(); f.select()")
+        shortcut(d)
+        wait_result(d)
+        assert caret() == ['field', 0, 34], f'the bubble took the caret: {caret()}'
+    caret = lambda: d.execute_script('const a = document.activeElement; return [a.id, a.selectionStart, a.selectionEnd]')
+    keys = lambda *ks: ActionChains(d).send_keys(*ks).perform()
+    def counted():
+        # our listener first: the script comes at document_idle, and a page that listens before that hears of the Tab too
+        wait(d, lambda: d.execute_script("return document.documentElement.dataset.burbuja === 'loaded'"), 3, 'no content script')
+        d.execute_script("window.tabs = 0; addEventListener('keydown', (e) => { if (e.key === 'Tab') window.tabs++; }, true)")
+    with base.options_and_page(d, 'basic.html'):
+        counted()
+        d.execute_script("""for (let i = 0; i < 30; i++) { const a = document.createElement('a'); a.href = '#'; a.textContent = `link ${i} `; document.body.append(a); }""")
+        start()
+        keys(Keys.TAB)
+        assert focus_at(d) == 'from', f'Tab after the shortcut goes to {focus_at(d)}'
+        assert (n := d.execute_script('return window.tabs')) == 0, f'the page acts on that Tab too: {n}'
+        keys(Keys.TAB, Keys.ENTER)
+        wait(d, lambda: base.target_of(d) == 'pl', 3, 'Enter on the swap button does nothing')
+        base.close_bubble(d)
+        assert caret() == ['field', 0, 34], f'the focus is not back: {caret()}'
+        start()
+        keys(Keys.ARROW_RIGHT, Keys.TAB)
+        assert focus_at(d) not in ('from', 'swap'), 'Tab goes into the bubble though the user went on typing'
+        base.close_bubble(d)
+        start()
+        d.execute_script("const f = document.getElementById('field'); for (const t of ['keydown', 'keyup']) f.dispatchEvent(new KeyboardEvent(t, { key: 'Tab', bubbles: true, composed: true }))")
+        assert focus_at(d) == 'field', f'a Tab made by the page goes to {focus_at(d)}'
+        d.execute_script('window.tabs = 0')
+        click_at(d, *base.bar_point(d))
+        assert q(d, '[data-testid=panel]') and focus_at(d) == 'field', 'the press on the bar moved something: nothing tested'
+        keys(Keys.TAB)
+        assert (n := d.execute_script('return window.tabs')) == 1, f'Tab goes into the bubble though the user pressed the mouse meanwhile: {n}, focus on {focus_at(d)}'
+        base.close_bubble(d)
+        d.get(f'{PAGES}/basic.html')
+        counted()
+        open_panel(d, 'pl')
+        keys(Keys.TAB)
+        assert (n := d.execute_script('return window.tabs')) == 1, f'a bubble opened with the mouse takes Tab: {n}, focus on {focus_at(d)}'
+
+
+def engine_menu_keys(d):
+    """The engine menu with arrow keys, Home and End. Esc closes the menu, the next one the bubble, a held one only the menu."""
+    def go(*steps):
+        for key, want in steps:
+            ActionChains(d).send_keys(key).perform()
+            wait(d, lambda: focus_at(d) == want, 1, f'{key!r} goes to {focus_at(d)}, expected {want}')
+    menu = lambda: q(d, '.menu')
+    with base.options_and_page(d, 'basic.html'):
+        select_paragraph(d, 'pl')
+        shortcut(d)
+        wait_result(d)
+        tab_to(d, 'engine')
+        go((Keys.ARROW_DOWN, 'google'), (Keys.ARROW_DOWN, 'google-gtx'), (Keys.END, 'deepl'), (Keys.ARROW_DOWN, 'google'), (Keys.ARROW_UP, 'deepl'), (Keys.HOME, 'google'), (Keys.ESCAPE, 'engine'))
+        wait(d, lambda: menu() is None, 1, 'Esc does not close the menu')
+        assert q(d, '[data-testid=panel]'), 'Esc closed the bubble together with its menu'
+        go((Keys.ARROW_UP, 'deepl'))
+        for _ in range(3):
+            ActionChains(d).key_down(Keys.ESCAPE).perform()
+            time.sleep(0.05)
+        ActionChains(d).key_up(Keys.ESCAPE).perform()
+        assert menu() is None and q(d, '[data-testid=panel]'), 'a held Esc closes the bubble too'
+        go((Keys.ARROW_DOWN, 'google'), (Keys.ARROW_UP, 'deepl'), (Keys.ARROW_UP, 'bing'))
+        ActionChains(d).send_keys(Keys.ENTER).perform()
+        wait(d, lambda: (e := q(d, '[data-testid=engine]')) and e.text.startswith('Bing'), msg='Enter in the menu chooses nothing')
+        base.open_menu(d)  # with the mouse
+        ActionChains(d).send_keys(Keys.ESCAPE).perform()
+        wait(d, lambda: menu() is None, 1, 'Esc does not close a menu opened with the mouse')
+        assert q(d, '[data-testid=panel]'), 'Esc closed the bubble together with its menu'
+        base.close_bubble(d)
+
+
+def tab_from_a_frame(d):
+    """Tab goes down in a frame, or in the browser's own window, and comes up on the first control of ours that it reaches: that one takes
+    the next key."""
+    d.get(f'{PAGES}/basic.html')
+    select_paragraph(d, 'pl')
+    icon_at(d)
+    d.execute_script("""const f = document.createElement('iframe'); f.id = 'f'; f.style.cssText = 'position:fixed;right:0;bottom:0'; f.srcdoc = '<input id=i>'; document.body.append(f);
+        f.onload = () => { f.contentWindow.focus(); f.contentDocument.getElementById('i').focus(); };""")
+    wait(d, lambda: d.execute_script("return document.activeElement.id === 'f' && document.getElementById('f').contentDocument.activeElement.id === 'i'"), 3, 'no focus in the frame')
+    time.sleep(0.2)
+    ActionChains(d).send_keys(Keys.TAB).perform()
+    assert focus_at(d) == 'icon', f'Tab goes to {focus_at(d)}'
+    ActionChains(d).send_keys(Keys.ENTER).perform()
+    wait_result(d)
+
+
+def engine_menu_above(d):
+    """An entry of the engine menu that is higher than the bubble takes a click: meant() knows where the menu is, not only the bubble."""
+    d.get(f'{PAGES}/basic.html')
+    d.execute_script("document.getElementById('pl').style.marginTop = '300px'")
+    open_panel(d, 'pl')
+    base.open_menu(d)
+    q(d, '.menu [data-engine=bing]').click()
+    wait(d, lambda: (e := q(d, '[data-testid=engine]')) and e.text.startswith('Bing'), msg='no switch to Bing')
+    time.sleep(0.3)
+    base.open_menu(d)
+    e, b = rect(d, q(d, '.menu [data-engine=google]')), box(d)
+    y = e[1] + 8
+    assert y < b[1] - 2, f'the entry {e} is not above the bubble {b}: nothing tested'
+    click_at(d, (e[0] + e[2]) / 2, y)
+    wait(d, lambda: (e := q(d, '[data-testid=engine]')) and e.text.startswith('Google'), 3, 'the entry above the bubble takes no click')
+
+
+def scrolled_with_transform(d):
+    """<html> with a transform, `contain` or a perspective takes our host along when the page scrolls: the bubble goes back to its place by
+    itself, and the first click counts."""
+    for css in ('transform: translate(0, 0)', 'contain: layout', 'perspective: 800px'):
+        d.get(f'{PAGES}/basic.html')
+        d.execute_script('document.documentElement.style.cssText = arguments[0]', css)
+        base.open_settled(d, 'pl')
+        at = box(d)
+        d.execute_script('scrollBy(0, 200)')
+        wait(d, lambda: near(box(d), at), 1, f'{css}: scrolled from {at} to {box(d)}')
+        assert d.execute_script('return scrollY') == 200, 'not scrolled'
+        base.click_middle(d, '[data-testid=copy]')
+        wait(d, lambda: q(d, '.toast'), 1, f'{css}: the first click after a scroll does nothing')
+
+
 def focus_kept_without_scroll(d):
     """Our host moves while the focus is in the bubble: the focus comes back, and the page stays where the user has scrolled it. In a
     page with a transform on <html> the bubble scrolls away with the text, and a focus of the ordinary kind scrolls back to it."""
@@ -809,7 +1398,8 @@ def focus_kept_without_scroll(d):
         time.sleep(0.2)
         base.click_middle(d, '[data-testid=copy]')
         assert focus_at(d) == 'copy', f'focus on {focus_at(d)}'
-        d.execute_script("document.documentElement.append(document.createElement('div')); scrollTo(0, 900); getSelection().selectAllChildren(document.getElementById('bottom'))")
+        # the page keeps its scroll events to itself, else the bubble comes along (scrolled_with_transform)
+        d.execute_script("addEventListener('scroll', (e) => e.stopImmediatePropagation(), true); document.documentElement.append(document.createElement('div')); scrollTo(0, 900); getSelection().selectAllChildren(document.getElementById('bottom'))")
         time.sleep(0.2)
         at = d.execute_script('return scrollY')
         assert at > 500, f'not scrolled: {at}'

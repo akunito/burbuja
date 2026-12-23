@@ -9,7 +9,7 @@ import { makeDeepL } from '../src/engines/deepl';
 import { googleGtx, googlePa } from '../src/engines/google';
 import type { Engine, EngineId } from '../src/engines/types';
 import { defaultTarget } from '../src/langs';
-import type { CommandMsg, LastMsg, NeedsConsent, ToBackground, TranslateReply, TtsReply } from '../src/messages';
+import type { CommandMsg, CommandReply, LastMsg, NeedsConsent, ToBackground, TranslateReply, TtsReply } from '../src/messages';
 import { CONSENT_KEY, CONSENT_VERSION, DEEPL_KEY, enabledEngines, hasKeyConsent, liveSettings, loadDeepLKey } from '../src/settings';
 import { fetchTts, toBase64 } from '../src/tts';
 
@@ -89,18 +89,21 @@ export default defineBackground(() => {
   // One in-flight translation per frame: a new request (swap, engine switch, new selection) aborts the previous one.
   const inflight = new Map<string, AbortController>();
   const voices = new Map<string, AbortController>();
-  /** Tabs whose top frame has no content script of ours (a page of another add-on): the frame the user was in last. */
-  const lone = new Map<number, number>();
 
   browser.runtime.onMessage.addListener((raw: unknown, sender, sendResponse: (r: unknown) => void) => {
     const msg = raw as ToBackground;
     let key = `${sender.tab?.id ?? -1}:${sender.frameId ?? 0}`;
     switch (msg.type) {
-      case 'here': {
+      case 'here':
+      case 'left': {
         const tab = sender.tab?.id, frame = sender.frameId;
-        if (tab != null && frame) browser.tabs.sendMessage(tab, { type: 'last', frame } satisfies LastMsg, { frameId: 0 }).then(() => lone.delete(tab), () => lone.set(tab, frame));
+        if (tab != null && frame) browser.tabs.sendMessage(tab, { type: msg.type, frame } satisfies LastMsg, { frameId: 0 }).catch(() => {});
         return false;
       }
+      case 'opened':
+      case 'outside':
+        if (sender.tab?.id != null) browser.tabs.sendMessage(sender.tab.id, msg).catch(() => {});
+        return false;
       case 'translate': {
         // the Test buttons of the options page: each engine has its own
         if (isOurs(sender)) key += `:${msg.engine}`;
@@ -165,7 +168,9 @@ export default defineBackground(() => {
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
     if (tab?.id == null) return;
     const id = tab.id, msg: CommandMsg = { type: 'command', name };
-    const frameId = await browser.tabs.sendMessage(id, msg, { frameId: 0 }).catch(() => lone.get(id)) as number | undefined;
-    if (frameId) browser.tabs.sendMessage(id, msg, { frameId }).catch(() => {});
+    // No script of ours in the top frame: a page of another add-on, or one still loading. Then the frame with the focus knows by itself:
+    // nothing is kept here, where Chrome stops the worker after 30 s.
+    const next = await browser.tabs.sendMessage(id, msg, { frameId: 0 }).catch(() => ({ if: 'alone' })) as CommandReply | undefined;
+    if (next) browser.tabs.sendMessage(id, { ...msg, if: next.if } satisfies CommandMsg, next.frame ? { frameId: next.frame } : {}).catch(() => {});
   });
 });

@@ -70,7 +70,7 @@ Select text and read its translation in a bubble. The text goes to Google, Bing 
 ### Description
 
 ```text
-Burbuja translates the text you select, where you are reading it. A small bubble opens next to the text. It closes with Esc or with a click outside of it; for text in a frame of the page, a click inside that frame.
+Burbuja translates the text you select, where you are reading it. A small bubble opens next to the text. It closes with Esc or with a click outside of it, but not with one in a frame of the page where extensions cannot run.
 
 WHAT IS SENT, AND TO WHOM
 When you ask for a translation, the text you selected and the two languages are sent to a translation engine: Google Translate™, Microsoft Bing or DeepL. If one fails, the text goes to the next one. When you press listen, the translation is sent to Google's text-to-speech. If that does not work, or you switch off its two translation engines, your browser's own voices read it (some of them can be online ones). Nothing is sent before you ask, and the first time a page of Burbuja explains this and waits until you agree. The address of the page is never sent. The developer receives nothing: there is no server, no account and no telemetry.
@@ -109,7 +109,7 @@ Selecciona texto y lee su traducción en una burbuja. El texto va a Google, Bing
 ### Descripción
 
 ```text
-Burbuja traduce el texto que seleccionas, donde lo estás leyendo. Se abre una pequeña burbuja junto al texto. Se cierra con Esc o con un clic fuera de ella; si el texto está en un marco de la página, con un clic dentro de ese marco.
+Burbuja traduce el texto que seleccionas, donde lo estás leyendo. Se abre una pequeña burbuja junto al texto. Se cierra con Esc o con un clic fuera de ella, pero no con uno en un marco de la página donde las extensiones no pueden funcionar.
 
 QUÉ SE ENVÍA Y A QUIÉN
 Cuando pides una traducción, el texto seleccionado y los dos idiomas se envían a un motor de traducción: Google Translate™, Microsoft Bing o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción se envía a la voz de Google. Si no funciona, o desactivas sus dos motores de traducción, la leen las voces de tu navegador (algunas pueden ser en línea). No se envía nada antes de que lo pidas, y la primera vez una página de Burbuja lo explica y espera a que aceptes. Nunca se envía la dirección de la página. El desarrollador no recibe nada: no hay servidor, ni cuenta, ni telemetría.
