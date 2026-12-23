@@ -208,6 +208,9 @@
   "optShortcutHelp": {
     "message": "Skrót: Alt+Shift+T. Zmienisz go w about:addons → menu koła zębatego → Zarządzaj skrótami rozszerzeń."
   },
+  "optShortcutHelpChrome": {
+    "message": "Skrót: Alt+Shift+Y. Zmienisz go w chrome://extensions/shortcuts."
+  },
   "optMaxChars": {
     "message": "Maksymalna liczba znaków zaznaczenia"
   },

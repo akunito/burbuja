@@ -142,7 +142,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
             <label><input type="radio" name="trigger" checked={s.trigger === 'icon'} onChange={() => update({ trigger: 'icon' })} /> {t('optTriggerIcon')}</label>
             <label><input type="radio" name="trigger" checked={s.trigger === 'shortcut'} onChange={() => update({ trigger: 'shortcut' })} /> {t('optTriggerShortcut')}</label>
           </div>
-          <p class="help">{t('optShortcutHelp')}</p>
+          <p class="help">{t(import.meta.env.BROWSER === 'firefox' ? 'optShortcutHelp' : 'optShortcutHelpChrome')}</p>
         </div>
         <div class="row">
           <label for="max">{t('optMaxChars')}</label>

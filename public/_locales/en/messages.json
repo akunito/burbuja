@@ -208,6 +208,9 @@
   "optShortcutHelp": {
     "message": "Shortcut: Alt+Shift+T. Change it in about:addons → gear menu → Manage Extension Shortcuts."
   },
+  "optShortcutHelpChrome": {
+    "message": "Shortcut: Alt+Shift+Y. Change it in chrome://extensions/shortcuts."
+  },
   "optMaxChars": {
     "message": "Maximum characters per selection"
   },

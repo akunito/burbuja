@@ -27,7 +27,8 @@ export default defineConfig({
     icons: { 16: 'icon/16.png', 32: 'icon/32.png', 48: 'icon/48.png', 96: 'icon/96.png', 128: 'icon/128.png' },
     commands: {
       'translate-selection': {
-        suggested_key: { default: 'Alt+Shift+T' },
+        // Alt+Shift+T is Chromium's own "focus the toolbar": it leaves the command without any key (measured, Brave 1.101).
+        suggested_key: { default: browser === 'firefox' ? 'Alt+Shift+T' : 'Alt+Shift+Y' },
         description: '__MSG_cmdTranslateSelection__',
       },
     },

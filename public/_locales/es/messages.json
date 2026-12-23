@@ -208,6 +208,9 @@
   "optShortcutHelp": {
     "message": "Atajo: Alt+Mayús+T. Se cambia en about:addons → menú del engranaje → Gestionar atajos de extensiones."
   },
+  "optShortcutHelpChrome": {
+    "message": "Atajo: Alt+Mayús+Y. Se cambia en chrome://extensions/shortcuts."
+  },
   "optMaxChars": {
     "message": "Máximo de caracteres por selección"
   },
