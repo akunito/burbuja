@@ -39,7 +39,7 @@ Licence: **MPL-2.0**, the same as the projects the engine code comes from.
 
 - **Translate a selection** — select text, click the small icon that appears next to it, and the bubble shows the translation. Or skip the icon and use <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> in Chrome and Brave).
 - **Source language detected** ("Polish (detected)") and changeable in the bubble if the guess is wrong; the text is translated again at once.
-- **Target language** — your browser's language by default, changeable in the bubble or in the options. A **second language** takes over when the text is already in your target language (English by default).
+- **Target language** — your browser's language by default, changeable in the bubble or in the options. A **second language** takes over when the text is already in your target language (English by default). If the two are the same, or the second is off, the bubble says so and you choose another.
 - **Swap** — one click turns it around and translates the result back.
 - **Engines with automatic fallback** — Google → Google (alt) → Bing → DeepL. If one fails the next one answers; the chip at the bottom says which one did, and its menu re-runs the text with another engine.
 - **Dictionary for single words** — select one word and you also get its meanings by part of speech (from Google).

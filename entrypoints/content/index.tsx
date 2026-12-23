@@ -40,6 +40,8 @@ export default defineContentScript({
   runAt: 'document_idle',
   cssInjectionMode: 'manual',
   main(ctx) {
+    // An SVG or XML document of its own: attachShadow() throws on every element that we could make there.
+    if (!(document.documentElement instanceof HTMLElement)) return;
     if (import.meta.env.WXT_E2E === '1') document.documentElement.dataset.burbuja = 'loaded';
     // An open bubble follows theme, dictionary and engine menu; its text and languages stay as they are, nothing is sent again.
     // The menu must follow: it asks for an engine by name, which the background answers also with one that is switched off.
@@ -352,7 +354,7 @@ export default defineContentScript({
       },
       ask() {
         const p = view.panel;
-        if (import.meta.env.BROWSER === 'firefox' || !p?.refused) return;
+        if (import.meta.env.BROWSER === 'firefox' || !p?.refused || ctx.isInvalid) return;
         p.asked = true;
         send<boolean>({ type: 'askConsent' }).then((yes) => { if (yes && view.panel === p) agreed(); }, () => {});
       },

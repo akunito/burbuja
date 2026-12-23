@@ -129,6 +129,12 @@ export function summaries(byLocale, listing) {
   return out;
 }
 
+/** The test instructions are pasted into the dashboard as they are. */
+export function testInstructions(listing, version) {
+  const text = /\n## Test instructions\n[\s\S]*?```text\n([\s\S]*?)\n```/.exec(listing)?.[1] ?? '';
+  return text.endsWith(`/tree/v${version}`) && !/<\w/.test(text) ? [] : [`docs/chrome-listing.md: the test instructions must end with the link to the source of v${version} and have nothing left to fill in`];
+}
+
 /** Chrome: the user agrees on our own page only, below the full notice. In the bubble the page around could get the click. */
 export function consentOnOwnPage(content, options) {
   const out = [];
@@ -260,6 +266,7 @@ function run() {
   const chrome = JSON.parse(readFileSync('.output/chrome-mv3/manifest.json', 'utf8'));
   v.push(...chromeManifest(chrome), ...framesInManifest('Chrome', chrome), ...framesInManifest('Firefox', manifest));
   v.push(...summaries(Object.fromEntries(Object.entries(locales).map(([l, m]) => [l, m.extDescription.message])), readFileSync('docs/chrome-listing.md', 'utf8')));
+  v.push(...testInstructions(readFileSync('docs/chrome-listing.md', 'utf8'), JSON.parse(readFileSync('package.json', 'utf8')).version));
   const halves = (d) => ({ 'background.js': readFileSync(`.output/${d}/background.js`, 'utf8'), 'content.js': readFileSync(`.output/${d}/content-scripts/content.js`, 'utf8') });
   const options = readdirSync(`${dir}/chunks`).map((n) => readFileSync(`${dir}/chunks/${n}`, 'utf8')).join('\n');
   const own = halves('chrome-mv3');
@@ -288,6 +295,7 @@ function selfTest() {
   const cr = (over) => chromeManifest({ permissions: ['storage'], host_permissions: CHROME_HOSTS, content_scripts: [{ matches: ['<all_urls>'] }], minimum_chrome_version: '140', commands: { c: { suggested_key: { default: 'Alt+Shift+Y' } } }, ...over }).length;
   const amo = (over, listing = 'N S D Burbuja 1.0.0') => amoMetadata(meta(over), listing, '1.0.0').length;
   const loc = (...keys) => Object.fromEntries(keys.map((k) => [k, { message: 'x' }]));
+  const instr = (text) => testInstructions(`\n## Test instructions\n\n\`\`\`text\n${text}\n\`\`\`\n`, '1.0.0');
   const notice = (message) => Object.fromEntries(['en', 'es', 'pl'].map((l) => [l, { uiConsent: { message } }]));
   const cases = [
     ['listedManifest bad update_url', listedManifest(gecko({ update_url: 'https://x/u.json' })).length === 1],
@@ -313,6 +321,10 @@ function selfTest() {
     ['summaries good', summaries({ en: 'S'.repeat(132) }, 'S'.repeat(132)).length === 0],
     ['summaries bad long', summaries({ en: 'S'.repeat(133) }, 'S'.repeat(133)).length === 1],
     ['summaries bad not in the listing', summaries({ en: 'S' }, 'T').length === 1],
+    ['testInstructions good', instr('x tree https://h/tree/v1.0.0').length === 0],
+    ['testInstructions bad another version', instr('https://h/tree/v0.9.0').length === 1 && instr('https://h/tree/v1.0.0.1').length === 1],
+    ['testInstructions bad placeholder', instr('Key: <add it> https://h/tree/v1.0.0').length === 1],
+    ['testInstructions bad none', testInstructions('', '1.0.0').length === 1],
     ['noticeOnlyInChrome good', noticeOnlyInChrome({ b: 'x' }, { b: 'r.needsConsent' }).length === 0],
     ['noticeOnlyInChrome bad missing', noticeOnlyInChrome({ b: 'x' }, { b: 'x' }).length === 1],
     ['noticeOnlyInChrome bad in Firefox', noticeOnlyInChrome({ b: 't("uiConsent")' }, { b: 'needsConsent' }).length === 1],

@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { browser } from 'wxt/browser';
+import { type Browser, browser } from 'wxt/browser';
 import { type ChainResult, Translator } from '../src/engines/chain';
 import { bing } from '../src/engines/bing';
 import { makeDeepL } from '../src/engines/deepl';
@@ -64,16 +64,21 @@ export default defineBackground(() => {
   const isOurs = (sender: { url?: string }): boolean => !!sender.url?.startsWith(browser.runtime.getURL('/'));
   const mustAsk = async (sender: { url?: string }): Promise<boolean> => !isOurs(sender) && !(await hasAgreed());
 
+  // Not tabs.query(): without the "tabs" permission Chrome 140 gives no addresses there, not even of our own pages; Brave 159 does (measured).
+  const noticeAt = async (page: string) =>
+    (await browser.runtime.getContexts({ contextTypes: ['TAB' as Browser.runtime.ContextType] })).find((c) => c.documentUrl?.startsWith(page));
   /** Our page with the notice, one for all bubbles. Its address says which frame to go back to: this worker may be stopped by then. */
   const openNotice = async (tab: { id?: number; windowId: number; incognito: boolean } | undefined, frame = 0): Promise<void> => {
     const page = `${browser.runtime.getURL('/options.html')}#consent`;
     const url = `${page}-${tab?.id}-${frame}`;
-    // Without the "tabs" permission the browser still gives us the addresses of our own pages (measured in Brave 159).
-    const open = (await browser.tabs.query({})).find((t) => (t.pendingUrl || t.url)?.startsWith(page));
-    if (open) await browser.tabs.update(open.id!, { active: true, url });
+    const open = await noticeAt(page);
+    if (open) await browser.tabs.update(open.tabId, { active: true, url });
     // Our pages do not open in incognito windows: the browser takes a normal one, or makes one, and refuses an opener from another window.
     const at = open ?? (await browser.tabs.create({ url, ...(tab && !tab.incognito ? { windowId: tab.windowId, openerTabId: tab.id } : {}) }).catch(() => browser.tabs.create({ url })));
     if (at.windowId !== tab?.windowId) await browser.windows.update(at.windowId!, { focused: true });
+    // Found only once it has begun to load, 0.15 s after create() (measured): the second press of a double click waits for that here.
+    // Not by the id of the new tab: the user may have gone on to another page in it.
+    if ('id' in at) for (const end = Date.now() + 10_000; Date.now() < end && !(await noticeAt(page)); await new Promise((r) => setTimeout(r, 30))) await browser.tabs.get(at.id!);
   };
   let opening: Promise<void> = Promise.resolve();
 

@@ -17,7 +17,7 @@ MOCK = None  # the engines' stand-in; the runner sets it, None with live engines
 TEXTS = ('Dzień dobry', 'jak się masz', 'Buenos días', 'Dobranoc', 'Dziękuję', 'Pociąg', 'Mañana vamos', 'Good morning everyone')
 
 FIREFOX_ONLY = ['shortcut_key_zen', 'copied_text']
-ALL = ['nothing_on_disk', 'excluded_everywhere', 'frames', 'settings_obeyed', 'target_in_bubble', 'second_language', 'late_answer', 'retry_then_second_google',
+ALL = ['nothing_on_disk', 'excluded_everywhere', 'frames', 'not_html', 'settings_obeyed', 'target_in_bubble', 'second_language', 'already_in_target', 'late_answer', 'retry_then_second_google',
        'google_hangs_icon_goes', 'switched_off_not_asked', 'icon_follows', 'made_up_events', 'gear', 'theme_system', 'bubble_at_the_edges',
        'number_held', 'number_left_at_once', 'clicks_left_at_once', 'save_refused', 'key_saved_while_refused', 'save_too_long', *FIREFOX_ONLY]
 
@@ -52,6 +52,19 @@ def color_scheme(d, scheme):
     with d.context(d.CONTEXT_CHROME):
         d.execute_script("""const p = 'layout.css.prefers-color-scheme.content-override';
             arguments[0] === null ? Services.prefs.clearUserPref(p) : Services.prefs.setIntPref(p, arguments[0]);""", {'dark': 0, 'light': 1}.get(scheme))
+
+
+def own_errors(d):
+    """What the add-on's code threw in the pages since this was called last."""
+    global log_at
+    with open(f'{base.OUT}/geckodriver.log', encoding='utf-8', errors='replace') as f:
+        f.seek(log_at)
+        new = f.read()
+        log_at = f.tell()
+    return [line for line in new.splitlines() if 'moz-extension://' in line and 'rror' in line]
+
+
+log_at = 0
 
 
 # --- helpers
@@ -155,6 +168,19 @@ def frames(d):
         assert 'cómo' in out['text'].lower(), out
 
 
+def not_html(d):
+    """A drawing or a data file of its own: no element there takes our shadow root, so nothing comes, and nothing throws either."""
+    own_errors(d)
+    for page in ('drawing.svg', 'data.xml'):
+        d.get(f'{PAGES}/{page}')
+        time.sleep(0.3)
+        select_paragraph(d, 'pl')
+        time.sleep(0.5)
+        assert d.execute_script("return document.documentElement.lastElementChild?.localName") != 'burbuja-ui', f'{page}: an element of ours'
+        assert not (e := own_errors(d)), f'{page}: {e}'
+    d.get(f'{PAGES}/basic.html')  # goto_options() of the next case marks the page before it, and an XML element has no dataset
+
+
 def excluded_everywhere(d):
     """An excluded site: neither the shortcut nor its frames without an address. `frames` shows that the icon comes there
     otherwise. Not here: a sandbox without allow-same-origin, where neither browser runs content scripts (measured)."""
@@ -214,6 +240,28 @@ def second_language(d):
     out = open_panel(d, 'es')
     assert 'beach' in out.text.lower(), out.text
     assert base.target_of(d) == 'en' and 'Spanish' in base.from_label(d), (base.target_of(d), base.from_label(d))
+
+
+def already_in_target(d):
+    """The text is in the target language and there is no other second one, as for an English text in an English browser: the bubble
+    says why the text comes back as it was, until another language is chosen."""
+    ask_en = next(k for k in MOCK.db if 'source_language=es' in k and 'target_language=en' in k)
+    MOCK.db[ask_en.replace('source_language=es', 'source_language=auto')] = MOCK.db[ask_en]
+    for second in ('', 'es'):
+        with settings(d, secondLang=second):
+            d.get(f'{PAGES}/more.html')
+            out = open_panel(d, 'es')
+            assert out.text == 'Mañana vamos a la playa con los niños.' and base.target_of(d) == 'es', (out.text, base.target_of(d))
+            note = q(d, '[data-testid=same]')
+            assert note and 'in the target language already' in note.text and 'Choose another language above' in note.text, note and note.text
+            time.sleep(0.2)  # entry animation is 120 ms
+            d.save_screenshot(f'{base.OUT}/already-in-target.png')
+            Select(q(d, '[data-testid=to]')).select_by_value('en')
+            wait(d, lambda: (o := q(d, '[data-testid=out]')) and 'beach' in o.text, msg='no translation into the language chosen')
+            assert q(d, '[data-testid=same]') is None, 'the note stays under a translation'
+    d.get(f'{PAGES}/basic.html')
+    open_panel(d, 'pl')
+    assert q(d, '[data-testid=same]') is None, 'the note is under every translation'
 
 
 def late_answer(d):

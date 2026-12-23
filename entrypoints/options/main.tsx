@@ -66,7 +66,7 @@ const TOO_EARLY_MS = 500;
  * Chrome build: the data notice, the only place where the user can agree to it: no page can cover, frame or press this one. The bubble
  * opens it with the tab and the frame to go back to in the address (openNotice in background.ts).
  */
-function Consent() {
+function Consent({ done }: { done: () => void }) {
   const el = useRef<HTMLElement>(null);
   const [failed, setFailed] = useState(false);
   // The second click of a double click in the bubble, wherever a page had moved that, lands here.
@@ -89,9 +89,12 @@ function Consent() {
       if (tab) browser.tabs.sendMessage(tab, { type: 'agreed' } satisfies AgreedMsg, { frameId }).catch(() => {});  // gone meanwhile
     }
     // Not left to the opener: a tab of an incognito window cannot be that.
-    if (tab) await browser.tabs.update(tab, { active: true }).then((t) => browser.windows.update(t!.windowId, { focused: true })).catch(() => {});
+    const back = !!tab && (await browser.tabs.update(tab, { active: true }).then((t) => browser.windows.update(t!.windowId, { focused: true })).then(() => true, () => false));
     const me = await browser.tabs.getCurrent();
-    if (me?.id) await browser.tabs.remove(me.id);  // window.close() does nothing once the tab has a history
+    if (!me?.id) return;
+    // The web page is gone and ours is alone in its window: closing it would close the user's window, or the browser.
+    if (!back && (await browser.tabs.query({ windowId: me.windowId })).length < 2) return done();
+    await browser.tabs.remove(me.id);  // window.close() does nothing once the tab has a history
   };
   return (
     <section id="consent" ref={el} tabIndex={-1} aria-labelledby="consent-title" aria-describedby="consent-text">
@@ -118,6 +121,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
   /** Settings that the browser refuses to store for now. Apart from `problem`: a key or a list saved meanwhile says nothing about them. */
   const [waiting, setWaiting] = useState(false);
   const [tests, setTests] = useState<Partial<Record<EngineId, TestState>>>({});
+  const [asking, setAsking] = useState(import.meta.env.BROWSER !== 'firefox' && location.hash.startsWith('#consent'));
   const savedTimer = useRef(0);
   const loc = uiLocale();
   const langs = useMemo(() => LANGS.map((code) => ({ code, name: langName(code, loc) })).sort((a, b) => a.name.localeCompare(b.name, loc)), [loc]);
@@ -192,7 +196,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
   return (
     <main>
       <header><img src="/icon/128.png" alt="" /><h1>{t('optTitle')}</h1></header>
-      {import.meta.env.BROWSER !== 'firefox' && location.hash.startsWith('#consent') && <Consent />}
+      {import.meta.env.BROWSER !== 'firefox' && asking && <Consent done={() => { history.replaceState(null, '', location.pathname); setAsking(false); }} />}
 
       <section>
         <h2>{t('optLanguages')}</h2>

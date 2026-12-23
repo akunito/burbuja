@@ -66,6 +66,9 @@
   "uiRetry": {
     "message": "Try again"
   },
+  "uiSame": {
+    "message": "The text seems to be in the target language already. Choose another language above."
+  },
   "uiAsk": {
     "message": "This text has not been sent yet. Burbuja first needs your OK on where the text you select goes. The question opens in its own tab."
   },
@@ -76,7 +79,7 @@
     "message": "Before the first translation"
   },
   "uiConsent": {
-    "message": "To translate, Burbuja sends the text you select to the engines enabled in the settings: Google, Microsoft Bing and, with your own key, DeepL. Listen also uses Google's voice. The developer receives nothing."
+    "message": "When you ask for a translation, Burbuja sends the selected text to the engines enabled in the settings: Google, Microsoft Bing and, with your own key, DeepL. Listen uses Google's voice or your browser's, which may be an online one. The developer receives nothing."
   },
   "uiAgree": {
     "message": "Agree and translate"
@@ -156,7 +159,7 @@
     "message": "Engines"
   },
   "optEnginesHelp": {
-    "message": "Tried in this order; if one fails the next one answers."
+    "message": "Tried in this order; if one fails, the next one answers."
   },
   "optUp": {
     "message": "Move up"

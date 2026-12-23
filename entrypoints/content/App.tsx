@@ -201,6 +201,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
                 {r.dict.map((d) => <div class="dict-row" key={d.pos}><span class="dict-pos">{d.pos}</span><span dir="auto">{d.terms.join(', ')}</span></div>)}
               </div>
             )}
+            {effFrom === r.to && <div class="note" data-testid="same">{t('uiSame')}</div>}
             {blocked && <div class="note" data-testid="blocked">{ENGINE_LABEL[blocked.engine]}: {errText('needs_permission')} <button class="link" onClick={a.settings}>{t('uiSettings')}</button></div>}
           </>
         )}

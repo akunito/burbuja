@@ -66,8 +66,11 @@
   "uiRetry": {
     "message": "Spróbuj ponownie"
   },
+  "uiSame": {
+    "message": "Wygląda na to, że tekst jest już w języku docelowym. Wybierz inny język powyżej."
+  },
   "uiAsk": {
-    "message": "Ten tekst nie został jeszcze wysłany. Burbuja najpierw potrzebuje Twojej zgody na to, dokąd trafia zaznaczony tekst. Pytanie otworzy się w osobnej karcie."
+    "message": "Ten tekst nie został jeszcze wysłany. Burbuja potrzebuje najpierw Twojej zgody: przeczytaj, dokąd trafia zaznaczony tekst. Pytanie otworzy się w osobnej karcie."
   },
   "uiAskOpen": {
     "message": "Przeczytaj i zdecyduj"
@@ -76,7 +79,7 @@
     "message": "Przed pierwszym tłumaczeniem"
   },
   "uiConsent": {
-    "message": "Aby tłumaczyć, Burbuja wysyła zaznaczony tekst do silników włączonych w ustawieniach: Google, Microsoft Bing i, z Twoim kluczem, DeepL. Odsłuch używa też głosu Google. Autor nic nie otrzymuje."
+    "message": "Gdy prosisz o tłumaczenie, Burbuja wysyła zaznaczony tekst do silników włączonych w ustawieniach: Google, Microsoft Bing oraz, z Twoim własnym kluczem, DeepL. Odsłuch używa głosu Google albo głosu przeglądarki, który może działać online. Autor nie otrzymuje żadnych danych."
   },
   "uiAgree": {
     "message": "Zgadzam się, przetłumacz"
@@ -94,10 +97,10 @@
     "message": "brak połączenia"
   },
   "errTimeout": {
-    "message": "przekroczono czas"
+    "message": "przekroczono limit czasu"
   },
   "errRateLimited": {
-    "message": "limit zapytań"
+    "message": "zbyt wiele zapytań"
   },
   "errAuth": {
     "message": "klucz odrzucony"
@@ -124,13 +127,13 @@
     "message": "zwrócił oryginalny tekst"
   },
   "errBackoff": {
-    "message": "wstrzymany po limicie"
+    "message": "wstrzymany z powodu zbyt wielu zapytań"
   },
   "errAborted": {
     "message": "anulowano"
   },
   "optTitle": {
-    "message": "Ustawienia Burbuja"
+    "message": "Ustawienia Burbuji"
   },
   "optLanguages": {
     "message": "Języki"
@@ -182,7 +185,7 @@
     "message": "Klucz API DeepL"
   },
   "optDeepLHelp": {
-    "message": "Darmowe klucze (kończą się na :fx) dają 500 000 znaków miesięcznie. Zapisany tylko na tym urządzeniu, wysyłany tylko do DeepL."
+    "message": "Darmowe klucze (kończące się na :fx) dają 500 000 znaków miesięcznie. Klucz jest zapisywany tylko na tym urządzeniu i wysyłany tylko do DeepL."
   },
   "optDeepLConsent": {
     "message": "DeepL nie działa, dopóki nie naciśniesz Zapisz i nie zezwolisz na wysyłanie klucza do DeepL."
@@ -230,7 +233,7 @@
     "message": "Skrót: Alt+Shift+Y. Zmienisz go w chrome://extensions/shortcuts."
   },
   "optMaxChars": {
-    "message": "Maksymalna liczba znaków zaznaczenia"
+    "message": "Maksymalna liczba znaków w zaznaczeniu"
   },
   "optIgnoreEditable": {
     "message": "Ignoruj zaznaczenia w polach tekstowych"
@@ -239,7 +242,7 @@
     "message": "Pokazuj hasła słownikowe dla pojedynczych słów"
   },
   "optExcluded": {
-    "message": "Wyłączone na tych stronach (jedna na linię)"
+    "message": "Wyłączone na tych stronach (po jednej w wierszu)"
   },
   "optSaved": {
     "message": "Zapisano"
@@ -254,6 +257,6 @@
     "message": "Nie zapisano: lista wyłączonych stron jest za długa. W przeglądarce mieści się ich około 350; usuń kilka."
   },
   "optPrivacy": {
-    "message": "Zaznaczony tekst trafia tylko do włączonych silników i tylko wtedy, gdy prosisz o tłumaczenie. Odsłuch używa głosu Google albo głosu przeglądarki, gdy ten zawiedzie lub oba silniki Google są wyłączone. Bez telemetrii."
+    "message": "Zaznaczony tekst trafia tylko do włączonych silników i tylko wtedy, gdy prosisz o tłumaczenie. Odsłuch używa głosu Google, a gdy ten zawiedzie lub oba silniki Google są wyłączone – głosu przeglądarki. Bez telemetrii."
   }
 }

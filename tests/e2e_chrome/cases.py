@@ -17,7 +17,7 @@ MOCK = None
 
 # Chrome has no data-collection consent: the key is saved without a prompt (deepl_key below)
 FIREFOX_ONLY = {'options_deepl_consent', 'deepl_first_without_consent'}
-CONSENT = ['consent_button', 'consent_refused', 'consent_page_closed', 'consent_other_tab', 'consent_by_keyboard', 'consent_in_dialog', 'consent_worker_stopped', 'consent_listen', 'consent_not_for_test', 'consent_not_from_page', 'consent_incognito', 'consent_looks']
+CONSENT = ['consent_button', 'consent_refused', 'consent_page_closed', 'consent_one_page', 'consent_other_tab', 'consent_other_text', 'consent_last_tab', 'consent_updated', 'consent_by_keyboard', 'consent_in_dialog', 'consent_worker_stopped', 'consent_listen', 'consent_not_for_test', 'consent_not_from_page', 'consent_incognito', 'consent_looks']
 OWN = ['shields', 'strict_csp', 'copy_on_http', 'shortcut_key', 'listen_fallback', 'excluded_subdomains', 'deepl_key', 'key_hidden_from_pages', 'sw_stopped', 'sw_stopped_settings', 'sw_stopped_deepl', 'sw_stopped_listen', *CONSENT, 'updated_under_open_page']
 ALL = [n for n in zen.ALL if n not in FIREFOX_ONLY] + [n for n in more.ALL if n not in more.FIREFOX_ONLY] + OWN
 BLOCKED = zen.BLOCKED
@@ -38,6 +38,7 @@ def setup(d, ext_id, mock):
     more.ext_eval = lambda d, js: d.main_world('(async (browser) => { %s })(chrome)' % js)
     more.refuse_saves = refuse_saves
     more.slow_saves = slow_saves
+    more.own_errors = lambda d: []  # run.py looks after every case
     more.color_scheme = lambda d, scheme: d.cdp('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-color-scheme', 'value': scheme or ''}]})
     zen.set_storage = lambda d, area, values: d.main_world(f'chrome.storage.{area}.set({json.dumps(values)})')
 
@@ -133,7 +134,7 @@ def shortcut_key(d):
     """The real key combination, in shortcut-only mode. Chromium drops a suggested key it uses itself, without a warning."""
     goto_options(d)
     key = d.main_world('chrome.commands.getAll()')[0]['shortcut']
-    assert key == 'Shift+Alt+Y', f'the browser gave the command the key {key!r}'
+    assert key in ('Shift+Alt+Y', 'Alt+Shift+Y'), f'the browser gave the command the key {key!r}'
     text = d.find_element(By.TAG_NAME, 'main').text
     assert 'Alt+Shift+Y' in text and 'chrome://extensions/shortcuts' in text and 'about:addons' not in text, text
     d.find_elements(By.CSS_SELECTOR, 'input[name=trigger]')[1].click()
@@ -567,6 +568,108 @@ def consent_page_closed(d):
         assert stored(ext) is None
         agree(d)
         assert 'cómo' in wait_result(d).text.lower() and stored(ext) == 1
+
+
+# As in Chrome 140, the oldest one we support: no addresses of tabs without the "tabs" permission, not even of our own pages.
+NO_ADDRESSES = """(() => { const query = chrome.tabs.query.bind(chrome.tabs);
+    chrome.tabs.query = async (x) => (await query(x)).map(({ url, pendingUrl, ...t }) => t); return 'ready'; })()"""
+
+
+def consent_one_page(d):
+    """However often the button is pressed, at once or later, there is one page of ours. A tab of ours that the user took to another
+    address is not that page any more."""
+    with without_consent(d):
+        d.get(f'{PAGES}/basic.html')
+        page = d.current_window_handle
+        with next_worker(d, NO_ADDRESSES):
+            ask_by_icon(d)
+        wait_asks(d)
+        at = middle(d, q(d, '[data-testid=ask-open]'))
+        d.click_at(*at)
+        d.click_at(*at)
+        wait(d, lambda: notices(d), 3, 'the button opens nothing')
+        time.sleep(0.7)
+        assert len(notices(d)) == 1, f'a double click opened {len(notices(d))} pages'
+        d.switch_to.window(page)
+        to_notice(d)
+        time.sleep(0.5)
+        assert len(notices(d)) == 1, f'pressed again later: {len(notices(d))} pages'
+        d.get(f'{PAGES}/edge.html')
+        elsewhere = d.current_window_handle
+        d.switch_to.window(page)
+        to_notice(d)
+        assert d.current_window_handle != elsewhere and [t['url'] for t in d.targets('page') if t['targetId'] == elsewhere] == [f'{PAGES}/edge.html']
+
+
+def consent_other_text(d):
+    """The question was opened for one text; back on the page another text is selected and its question left alone. The consent is given
+    on our page, but nobody has pressed anything for that second text: nothing is sent until its own button is, which asks no more."""
+    with without_consent(d) as ext:
+        d.get(f'{PAGES}/basic.html')
+        page = d.current_window_handle
+        ask_by_icon(d)
+        wait_asks(d)
+        to_notice(d)
+        notice = d.current_window_handle
+        d.switch_to.window(page)
+        d.click_at(10, 500)
+        wait(d, lambda: q(d, '[data-testid=panel]') is None, 2, 'a click outside does not close')
+        ActionChains(d).double_click(d.find_element(By.ID, 'word')).perform()
+        wait(d, lambda: q(d, '[data-testid=icon]'), msg='icon did not appear').click()
+        wait_asks(d)
+        d.switch_to.window(notice)
+        answer(d, page)
+        assert stored(ext) == 1
+        nothing_sent('for a text that nobody confirmed')
+        wait_asks(d)
+        q(d, '[data-testid=ask-open]').click()
+        assert wait_result(d).text.strip().lower() == 'casa'
+        assert not notices(d) and len(MOCK.full) == 1 and 'query.text=house' in MOCK.full[0], MOCK.full
+
+
+def consent_last_tab(d):
+    """The web page is gone and ours is the last tab: closing it would close the user's window. It goes on as the settings page. With
+    another tab beside it, it closes."""
+    with own_browser() as (b, ext):
+        ours = lambda: [t['url'] for t in b.targets('page') if t['url'].startswith('chrome-extension://')]
+        for yes, others in ((False, False), (True, True), (True, False)):
+            b.switch_to.new_window('tab')
+            page = b.current_window_handle
+            b.get(f'{PAGES}/basic.html')
+            ask_by_icon(b)
+            wait_asks(b)
+            to_notice(b)
+            me = b.current_window_handle
+            for t in b.targets('page'):
+                if t['targetId'] == page or (not others and t['targetId'] != me):
+                    b.cdp('Target.closeTarget', {'targetId': t['targetId']}, browser=True)
+            wait(b, lambda: page not in b.window_handles, 2)
+            time.sleep(0.6)
+            b.find_elements(By.CSS_SELECTOR, '#consent button')[0 if yes else 1].click()
+            if others:
+                wait(b, lambda: me not in b.window_handles, 2, 'our page stays beside another tab')
+                b.switch_to.window(b.window_handles[0])
+                b.main_world("chrome.storage.local.remove('consent')")
+                continue
+            time.sleep(0.5)
+            assert me in b.window_handles, "our page closed, and the user's window with it"
+            assert not b.find_elements(By.ID, 'consent'), 'the notice stays after the answer'
+            assert ours() == [f'chrome-extension://{ext}/options.html'] and b.find_elements(By.CSS_SELECTOR, '.engine'), ours()
+            assert b.main_world("chrome.storage.local.get('consent').then((x) => x.consent)") == (1 if yes else None)
+
+
+def consent_updated(d):
+    """The add-on is updated while the bubble asks: its button cannot open our page any more, so the bubble goes."""
+    from tests.e2e_chrome.run import EXT, our_errors
+    with own_browser() as (b, _):
+        b.get(f'{PAGES}/basic.html')
+        ask_by_icon(b)
+        wait_asks(b)
+        b.cdp('Extensions.loadUnpacked', {'path': EXT}, browser=True)
+        time.sleep(0.5)
+        q(b, '[data-testid=ask-open]').click()
+        wait(b, lambda: q(b, '[data-testid=panel]') is None, 2, 'the button does nothing')
+        assert not (e := our_errors(b)), e
 
 
 def consent_other_tab(d):

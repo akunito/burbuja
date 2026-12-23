@@ -126,25 +126,33 @@ describe('incognito (Chrome build)', () => {
 });
 
 describe('our page with the notice (Chrome build)', () => {
-  interface Tab { id: number; windowId: number; url?: string; pendingUrl?: string }
+  interface Tab { id: number; windowId: number; url?: string }
   const url = (tab: number, frame = 0) => `${SELF}/options.html#consent-${tab}-${frame}`;
   let tabs: Tab[];
   let create: ReturnType<typeof vi.fn>, update: ReturnType<typeof vi.fn>, focus: ReturnType<typeof vi.fn>;
-  const idle = () => new Promise((r) => setTimeout(r, 5));
+  /** ms from create() to a page that the browser knows by its address */
+  let loading: number;
+  const idle = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+  // as Chrome 140 without the "tabs" permission: no address in what tabs.* gives (measured)
+  const bare = ({ id, windowId }: Tab) => ({ id, windowId });
 
   beforeEach(() => {
+    loading = 0;
     tabs = [{ id: 1, windowId: 10 }];
     // as the browser: our pages do not open in an incognito window (20), and the opener has to be in the window of the new tab
     create = vi.fn(async (x: { url: string; openerTabId?: number; windowId?: number }) => {
       const windowId = x.windowId ?? 10;
       if (x.openerTabId === 666) throw new Error('Tab opener must be in the same window as the updated tab.');
-      const tab = { id: 100 + tabs.length, windowId, pendingUrl: x.url, url: '' };
+      const tab: Tab = { id: 100 + tabs.length, windowId };
       tabs.push(tab);
-      return tab;
+      setTimeout(() => { tab.url = x.url; }, loading);
+      return bare(tab);
     });
-    update = vi.fn(async (id: number, x: { url: string }) => Object.assign(tabs.find((t) => t.id === id)!, { url: x.url, pendingUrl: undefined }));
+    update = vi.fn(async (id: number, x: { url: string }) => bare(Object.assign(tabs.find((t) => t.id === id)!, { url: x.url })));
     focus = vi.fn(async () => ({}));
-    Object.assign(fakeBrowser.tabs, { create, update, query: async () => tabs });
+    Object.assign(fakeBrowser.tabs, { create, update, query: async () => tabs.map(bare), get: async (id: number) => { if (!tabs.some((t) => t.id === id)) throw new Error('No tab with id'); } });
+    // only what has begun to load, and only pages of ours
+    Object.assign(fakeBrowser.runtime, { getContexts: async () => tabs.filter((t) => t.url?.startsWith(SELF)).map((t) => ({ tabId: t.id, windowId: t.windowId, documentUrl: t.url })) });
     Object.assign(fakeBrowser, { windows: { update: focus } });
     start();
   });
@@ -153,7 +161,7 @@ describe('our page with the notice (Chrome build)', () => {
   it('one page, whoever asks and however often, also after a restart of the worker; its address names who asked last', async () => {
     const tab = { id: 1, windowId: 10, incognito: false };
     expect(await Promise.all([press(tab), press(tab)])).toEqual([false, false]);
-    await idle();
+    await idle(60);
     expect(create.mock.calls).toEqual([[{ url: url(1), windowId: 10, openerTabId: 1 }]]);
     expect(focus).not.toHaveBeenCalled();
     start();
@@ -170,9 +178,35 @@ describe('our page with the notice (Chrome build)', () => {
     expect(focus.mock.calls).toEqual([[10, { focused: true }]]);
     tabs.length = 1;
     await press({ id: 666, windowId: 30, incognito: false });
-    await idle();
+    await idle(60);  // the press before looks for its page for up to 30 ms
     expect(create).toHaveBeenLastCalledWith({ url: url(666) });
     expect(tabs.length).toBe(2);
+  });
+  it('the second press of a double click waits for the page of the first to load; a tab taken elsewhere is not ours any more', async () => {
+    loading = 40;
+    const tab = { id: 1, windowId: 10, incognito: false };
+    await press(tab);
+    await idle(10);
+    await press(tab);
+    await idle(120);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(1);
+    tabs[1]!.url = 'https://example.com/';
+    await press(tab);
+    await idle(120);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+  it('a page closed while it loads does not hold up the next press', async () => {
+    loading = 1e6;
+    const tab = { id: 1, windowId: 10, incognito: false };
+    await press(tab);
+    await idle(10);
+    tabs.length = 1;
+    loading = 0;
+    await press(tab);
+    await idle(100);
+    expect(create).toHaveBeenCalledTimes(2);
   });
   it('a page that cannot be opened does not block the next press', async () => {
     create.mockRejectedValueOnce(new Error('x')).mockRejectedValueOnce(new Error('x'));

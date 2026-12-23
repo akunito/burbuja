@@ -33,9 +33,10 @@ def serve_pages():
 
 
 def wait_content_script(d):
-    """The content script runs at document_idle, which may come after the load event: a pointerup before that is lost."""
+    """The content script runs at document_idle, which may come after the load event: a pointerup before that is lost. It leaves
+    documents that are not HTML alone."""
     end = time.monotonic() + 5
-    while d.js('return location.protocol.startsWith("http") && document.documentElement.dataset.burbuja !== "loaded"'):
+    while d.js('return location.protocol.startsWith("http") && document.documentElement instanceof HTMLElement && document.documentElement.dataset.burbuja !== "loaded"'):
         if time.monotonic() > end:
             raise AssertionError('content script did not load')
         time.sleep(0.01)

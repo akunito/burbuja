@@ -50,7 +50,7 @@
     "message": "Idioma de destino"
   },
   "uiEngine": {
-    "message": "Traducido por $P1$. Clic para usar otro motor",
+    "message": "Traducido por $P1$. Haz clic para usar otro motor",
     "placeholders": {
       "p1": {
         "content": "$1"
@@ -66,6 +66,9 @@
   "uiRetry": {
     "message": "Reintentar"
   },
+  "uiSame": {
+    "message": "Parece que el texto ya está en el idioma de destino. Elige otro idioma arriba."
+  },
   "uiAsk": {
     "message": "Este texto aún no se ha enviado. Antes, Burbuja necesita tu visto bueno sobre adónde va el texto que seleccionas. La pregunta se abre en su propia pestaña."
   },
@@ -76,7 +79,7 @@
     "message": "Antes de la primera traducción"
   },
   "uiConsent": {
-    "message": "Para traducir, Burbuja envía el texto que seleccionas a los motores activados en los ajustes: Google, Microsoft Bing y, con tu propia clave, DeepL. Escuchar usa también la voz de Google. El desarrollador no recibe nada."
+    "message": "Cuando pides una traducción, Burbuja envía el texto seleccionado a los motores activados en los ajustes: Google, Microsoft Bing y, con tu propia clave, DeepL. Escuchar usa la voz de Google o la de tu navegador, que puede ser en línea. El desarrollador no recibe nada."
   },
   "uiAgree": {
     "message": "Aceptar y traducir"
@@ -97,13 +100,13 @@
     "message": "tardó demasiado"
   },
   "errRateLimited": {
-    "message": "límite de peticiones"
+    "message": "demasiadas peticiones"
   },
   "errAuth": {
     "message": "clave rechazada"
   },
   "errUnsupportedLang": {
-    "message": "idioma no soportado"
+    "message": "idioma no compatible"
   },
   "errBadResponse": {
     "message": "respuesta inesperada"
@@ -124,7 +127,7 @@
     "message": "devolvió el texto original"
   },
   "errBackoff": {
-    "message": "en pausa por límite"
+    "message": "en pausa por demasiadas peticiones"
   },
   "errAborted": {
     "message": "cancelado"
@@ -156,7 +159,7 @@
     "message": "Motores"
   },
   "optEnginesHelp": {
-    "message": "Se prueban en este orden; si uno falla responde el siguiente."
+    "message": "Se prueban en este orden; si uno falla, responde el siguiente."
   },
   "optUp": {
     "message": "Subir"
@@ -165,7 +168,7 @@
     "message": "Bajar"
   },
   "optEnabled": {
-    "message": "Activo"
+    "message": "Activado"
   },
   "optTest": {
     "message": "Probar"
@@ -182,10 +185,10 @@
     "message": "Clave de la API de DeepL"
   },
   "optDeepLHelp": {
-    "message": "Las claves gratuitas (terminan en :fx) dan 500.000 caracteres al mes. Se guarda solo en este dispositivo y se envía solo a DeepL."
+    "message": "Las claves gratuitas (terminan en :fx) dan 500.000 caracteres al mes. La clave se guarda solo en este dispositivo y se envía solo a DeepL."
   },
   "optDeepLConsent": {
-    "message": "DeepL no se usa hasta que pulses Guardar y permitas enviar la clave a DeepL."
+    "message": "DeepL no se usará hasta que pulses Guardar y permitas enviarle la clave."
   },
   "optSave": {
     "message": "Guardar"
@@ -224,7 +227,7 @@
     "message": "Nada; traducir solo con el atajo de teclado"
   },
   "optShortcutHelp": {
-    "message": "Atajo: Alt+Mayús+T. Se cambia en about:addons → menú del engranaje → Gestionar atajos de extensiones."
+    "message": "Atajo: Alt+Mayús+T. Se cambia en about:addons → menú del engranaje → Administrar atajos de extensiones."
   },
   "optShortcutHelpChrome": {
     "message": "Atajo: Alt+Mayús+Y. Se cambia en chrome://extensions/shortcuts."
@@ -254,6 +257,6 @@
     "message": "No se ha guardado: la lista de sitios desactivados es demasiado larga. En el navegador caben unos 350; quita algunos."
   },
   "optPrivacy": {
-    "message": "El texto seleccionado se envía solo a los motores activos, y solo cuando pides una traducción. Escuchar usa la voz de Google, o la del navegador si esa falla o si los dos motores de Google están desactivados. Sin telemetría."
+    "message": "El texto seleccionado se envía solo a los motores activados, y solo cuando pides una traducción. Escuchar usa la voz de Google, o la del navegador si esa falla o si los dos motores de Google están desactivados. Sin telemetría."
   }
 }
