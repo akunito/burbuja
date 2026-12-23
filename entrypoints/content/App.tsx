@@ -54,7 +54,7 @@ const I = {
 };
 
 const onControl = (e: Event) => !!(e.target as Element).closest('select,button,a,.menu');
-// with the pointerdown default: would collapse the page selection or start one in the bubble
+// the mousedown default would collapse the page selection and take the focus from a page field
 const keepSelection = (e: Event) => { if (!onControl(e)) e.preventDefault(); };
 
 export function App({ s, a }: { s: ViewState; a: Actions }) {
@@ -69,15 +69,15 @@ export function App({ s, a }: { s: ViewState; a: Actions }) {
           onClick={a.openFromIcon}
         >{I.logo}</button>
       )}
-      {s.panel && s.anchor && <Panel s={s} p={s.panel} anchor={s.anchor} a={a} />}
+      {/* keyed by the anchor object, new in every open(): a reopened bubble forgets where it was dropped and ends a drag in progress */}
+      {s.panel && s.anchor && <Panel key={s.anchor} s={s} p={s.panel} anchor={s.anchor} a={a} />}
     </div>
   );
 }
 
 function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picked['rect']; a: Actions }) {
   const ref = useRef<HTMLDivElement>(null);
-  // Where the user dropped the bubble. Valid for one open(): each one brings a new anchor object, while swap, language and engine keep it.
-  const moved = useRef<{ anchor: Picked['rect']; left: number; top: number }>();
+  const moved = useRef<{ left: number; top: number }>();  // where the user dropped the bubble
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const r = p.result;
@@ -92,24 +92,23 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
     if (!el) return;
     const m = moved.current;
     const w = el.offsetWidth, h = el.offsetHeight;
-    const { left, top } = m?.anchor === anchor ? clampBox(m.left, m.top, w, h, innerWidth, innerHeight) : place(anchor, w, h, innerWidth, innerHeight);
+    const { left, top } = m ? clampBox(m.left, m.top, w, h, innerWidth, innerHeight) : place(anchor, w, h, innerWidth, innerHeight);
     el.style.left = `${left}px`;
     el.style.top = `${top}px`;
   };
   useLayoutEffect(put);
-  useEffect(() => { addEventListener('resize', put); return () => removeEventListener('resize', put); }, [anchor]);
+  useEffect(() => { addEventListener('resize', put); return () => removeEventListener('resize', put); }, []);
 
   const drag = (e: TargetedPointerEvent<HTMLDivElement>) => {
     const el = ref.current;
     if (!el || e.button !== 0 || !e.isPrimary || onControl(e)) return;
-    e.preventDefault();
     const zone = e.currentTarget;
     const dx = e.clientX - parseFloat(el.style.left), dy = e.clientY - parseFloat(el.style.top);
     zone.setPointerCapture(e.pointerId);
     zone.classList.add('dragging');
     zone.onpointermove = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
-      moved.current = { anchor, ...clampBox(ev.clientX - dx, ev.clientY - dy, el.offsetWidth, el.offsetHeight, innerWidth, innerHeight) };
+      moved.current = clampBox(ev.clientX - dx, ev.clientY - dy, el.offsetWidth, el.offsetHeight, innerWidth, innerHeight);
       put();
     };
     // also fires after pointerup and pointercancel

@@ -230,11 +230,16 @@ export default defineContentScript({
     }, { capture: true });
 
     ctx.addEventListener(document, 'pointerup', (e: PointerEvent) => {
-      if (e.button !== 0 || ourPress || inOurUi(e)) return;
+      const ours = ourPress;
+      ourPress = false;  // consumed here: a page may hide its own next pointerdown from us
+      if (e.button !== 0 || ours || inOurUi(e)) return;
       const x = e.clientX, y = e.clientY;
       // the selection is final only after the mouseup default action
       setTimeout(() => void check(x, y), 0);
     }, { capture: true });
+
+    // no pointerup follows, e.g. a native drag of the bubble's own text
+    ctx.addEventListener(document, 'pointercancel', () => { ourPress = false; }, { capture: true });
 
     let keyTimer = 0;
     ctx.addEventListener(document, 'keyup', (e: KeyboardEvent) => {

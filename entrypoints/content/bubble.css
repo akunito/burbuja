@@ -36,7 +36,7 @@ button, select { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) { .icon, .panel { animation: none; } }
 
 .bar { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 10px; background: var(--bg2); border-bottom: 1px solid var(--line); }
-.bar, .foot { cursor: grab; touch-action: none; user-select: none; }
+.bar, .foot { cursor: grab; touch-action: none; }
 .bar.dragging, .foot.dragging { cursor: grabbing; }
 .grip { flex: none; display: grid; color: var(--muted); }
 .grip svg { width: 8px; height: 14px; }

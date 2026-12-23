@@ -1,4 +1,5 @@
 """Real input against the built add-on in Zen. Engines: recorded replies by default, live with E2E_ENGINES=live."""
+import contextlib
 import functools
 import re
 import time
@@ -14,6 +15,7 @@ OUT = '/app/.output/e2e'
 ALL = ['loads', 'translate_paragraph', 'change_source', 'switch_engine', 'swap', 'word_dictionary', 'copy',
        'close_paths', 'input_ignored', 'hostile_page', 'covering_page', 'listen',
        'drag_moves', 'drag_stays_put', 'drag_clamped', 'drag_reset_on_new_selection', 'drag_not_from_controls',
+       'press_does_not_block_next_icon', 'cancelled_press_does_not_block_next_icon', 'command_reopens_moved', 'command_during_drag', 'drag_keeps_field_focus',
        'options_render', 'options_engine_test', 'options_deepl_consent', 'deepl_first_without_consent', 'options_target', 'options_excluded', 'options_shortcut_mode', 'options_light_theme']
 BLOCKED = ['fallback_when_google_blocked']
 OPTIONS = 'moz-extension://0b0b0b0b-0000-4000-8000-000000000001/options.html'
@@ -325,6 +327,126 @@ def drag_not_from_controls(d):
         p = ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
         press_drag(d, p, (p[0] + 60, p[1] + 90))
         assert q(d, '[data-testid=panel]') and near(box(d)[:2], at), f'dragged from {sel}'
+
+
+def icon_after_selecting_word(d):
+    ActionChains(d).double_click(d.find_element(By.ID, 'word')).perform()
+    return wait(d, lambda: q(d, '[data-testid=icon]'), 3, 'no icon for a selection made after a press in the bubble')
+
+
+def press_does_not_block_next_icon(d):
+    """The page hides its own pointerdowns from the document: the press in the bubble is the last one we saw."""
+    d.get(f'{PAGES}/stops_pointerdown.html')
+    open_settled(d, 'pl')
+    drag_by(d, bar_point(d), 200, 200)
+    ActionChains(d).send_keys(Keys.ESCAPE).perform()
+    wait(d, lambda: q(d, '[data-testid=panel]') is None, msg='Esc did not close')
+    icon_after_selecting_word(d)
+
+
+def cancelled_press_does_not_block_next_icon(d):
+    """The same with a native drag of the bubble's own text: pointercancel, no pointerup."""
+    d.get(f'{PAGES}/stops_pointerdown.html')
+    open_settled(d, 'pl')
+    d.execute_script("window.seen=[];for(const t of ['pointercancel','pointerup','dragstart'])addEventListener(t,(e)=>seen.push(t),true)")
+    r = rect(d, q(d, '[data-testid=out]'))
+    p = (r[0] + 20, r[1] + 10)
+    a = ActionBuilder(d)
+    a.pointer_action.move_to_location(int(p[0]), int(p[1])).double_click()
+    a.perform()
+    time.sleep(0.6)  # else the next press is a third click
+    press_drag(d, p, (p[0] + 40, 500), (p[0] + 80, 520))  # over the page: Marionette refuses the 0x0 host as a drop target
+    seen = d.execute_script('return seen')
+    assert 'pointercancel' in seen and 'pointerup' not in seen[seen.index('pointercancel'):], f'no native drag: {seen}'
+    ActionChains(d).send_keys(Keys.ESCAPE).perform()
+    wait(d, lambda: q(d, '[data-testid=panel]') is None, msg='Esc did not close')
+    r = rect(d, d.find_element(By.ID, 'word'))
+    y = (r[1] + r[3]) / 2
+    press_drag(d, (r[0] + 1, y), (r[0] + 20, y), (r[2] + 2, y))  # one press: a double click has a second pointerup
+    wait(d, lambda: q(d, '[data-testid=icon]'), 3, 'no icon for a selection made after a cancelled press in the bubble')
+
+
+@contextlib.contextmanager
+def command_page(d, path):
+    """path in a second tab (browser.tabs.query leaves out the harness's first one, a zen-empty-tab), the options page in
+    the first. Yields send(delay_ms): the message the background sends for the keyboard shortcut."""
+    ext = d.current_window_handle
+    goto_options(d)
+    d.switch_to.new_window('tab')
+    page = d.current_window_handle
+
+    def send(delay=0):
+        d.switch_to.window(ext)
+        d.execute_script("""
+            const b = window.wrappedJSObject?.browser ?? browser;
+            setTimeout(async () => { for (const t of await b.tabs.query({})) b.tabs.sendMessage(t.id, { type: 'command', name: 'translate-selection' }).catch(() => {}); }, arguments[0]);""", delay)
+        d.switch_to.window(page)
+    try:
+        d.get(f'{PAGES}/{path}')
+        yield send
+    finally:
+        d.switch_to.window(page)
+        d.close()
+        d.switch_to.window(ext)
+
+
+def select_by_script(d, el_id):
+    """No pointer event: the bubble stays open."""
+    d.execute_script("getSelection().selectAllChildren(document.getElementById(arguments[0]))", el_id)
+
+
+def next_to(d, el_id):
+    r, b = rect(d, d.find_element(By.ID, el_id)), box(d)
+    return near((b[0], b[1]), (r[0], r[3] + 8), 4)
+
+
+def wait_text(d, text):
+    wait(d, lambda: (o := q(d, '[data-testid=out]')) and o.text.strip().lower() == text, msg=f'no {text!r}')
+    time.sleep(0.3)  # entry animation is 120 ms, and a reopened bubble plays it again
+
+
+def command_reopens_moved(d):
+    """The keyboard shortcut with a moved bubble open and other text selected: next to the new text."""
+    with command_page(d, 'basic.html') as send:
+        open_settled(d, 'pl')
+        drag_by(d, bar_point(d), 300, 250)
+        select_by_script(d, 'word')
+        send()
+        wait_text(d, 'casa')
+        assert next_to(d, 'word'), f'not next to the new text: {box(d)}'
+
+
+def command_during_drag(d):
+    """The same in the middle of a drag: the drag ends there."""
+    with command_page(d, 'basic.html') as send:
+        open_settled(d, 'pl')
+        send(1500)
+        p = bar_point(d)
+        press_drag(d, p, (p[0] + 200, p[1] + 200), release=False)
+        select_by_script(d, 'word')
+        wait_text(d, 'casa')
+        assert next_to(d, 'word'), f'not next to the new text: {box(d)}'
+        a = ActionBuilder(d, duration=30)
+        a.pointer_action.move_to_location(int(p[0]) + 300, int(p[1]) + 300)
+        a.perform()
+        assert next_to(d, 'word'), f'the old drag still moves it: {box(d)}'
+        a = ActionBuilder(d)
+        a.pointer_action.pointer_up()
+        a.perform()
+        time.sleep(0.4)
+        assert next_to(d, 'word') and d.execute_script('return getSelection().toString()') == 'house'
+
+
+def drag_keeps_field_focus(d):
+    """Text selected in a page field (shortcut only): the field keeps focus, so its selection stays visible and usable."""
+    with command_page(d, 'basic.html') as send:
+        d.execute_script("const f=document.getElementById('field');f.value='house';f.focus();f.select()")
+        send()
+        wait_text(d, 'casa')
+        for point in (bar_point, foot_point):
+            drag_by(d, point(d), 100, 100)
+            got = d.execute_script("const a=document.activeElement;return [a.id, a.selectionStart, a.selectionEnd]")
+            assert got == ['field', 0, 5], f'after a drag from {point.__name__}: {got}'
 
 
 def listen(d):

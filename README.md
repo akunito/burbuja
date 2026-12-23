@@ -89,7 +89,7 @@ Updates arrive by themselves, like for any other add-on. Version 0.1.0 checks `u
 | 🔊 | listen to the translation |
 | ⧉ | copy the translation |
 | ⚙ | open the options |
-| drag the top bar or the footer | move the bubble; it stays there until you close it or translate another selection |
+| drag the top bar or the footer | move the bubble; it stays there, always inside the window, until you close it or translate another selection |
 | <kbd>Esc</kbd>, a click outside, or ✕ | close the bubble |
 
 ## Engines and fallback

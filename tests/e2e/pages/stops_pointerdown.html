@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>stops pointerdown</title>
+<style>body{font:16px/1.5 sans-serif;margin:40px;max-width:700px} p{margin:0 0 24px}</style></head>
+<body>
+<p id="pl">Dzień dobry, jak się masz dzisiaj?</p>
+<p>The <span id="word">house</span> is on the hill.</p>
+<script>
+  // an editor that keeps the presses on its own content to itself, and lets pointerup through
+  addEventListener('pointerdown', (e) => { if (e.target.closest?.('p')) e.stopImmediatePropagation(); }, true);
+</script>
+</body></html>
