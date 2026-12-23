@@ -11,7 +11,7 @@ import type { EngineId } from '../../src/engines/types';
 import { uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
 import type { CommandMsg, ToBackground, TranslateReply, TtsReply } from '../../src/messages';
-import { frame, hostExcluded, pickSelection, type Picked } from '../../src/selection';
+import { focusedModal, frame, hostExcluded, layerOf, pickSelection, type Picked } from '../../src/selection';
 import { type Settings, enabledEngines, liveSettings } from '../../src/settings';
 import { type Actions, App, type ViewState } from './App';
 import css from './bubble.css?inline';
@@ -21,6 +21,9 @@ const ICON_SIZE = 28;
 const ICON_TTL_MS = 4000;
 // Selenium cannot see into a closed root; e2e builds (WXT_E2E=1) open it.
 const SHADOW_MODE = import.meta.env.WXT_E2E === '1' ? 'open' : 'closed';
+
+// What the page may take for a click or a focus outside of its dialog: many close it, or take the focus back, then.
+const POINTER_AND_FOCUS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'dblclick', 'auxclick', 'contextmenu', 'focusin', 'focusout'];
 
 const mark = (k: string, v: string) => { if (import.meta.env.WXT_E2E === '1') document.documentElement.dataset[k] = v; };
 // async: without a background (updated add-on) sendMessage throws instead of rejecting
@@ -55,6 +58,11 @@ export default defineContentScript({
     let pending: Picked | undefined;
     let iconTimer = 0;
     let reqId = 0;
+    // BUR-19: the page's open dialog, popover or fullscreen element that our host is inside of, while icon or bubble are there.
+    let layer: Element | undefined;
+    // Not displayed any more: that layer (or one around it) was closed or removed, or only our host was. One observer for all of
+    // these, as there is no event for the last two.
+    let shown: ResizeObserver | undefined;
     let langsCache: { loc: string; list: ViewState['langs'] } | undefined;
 
     const view: ViewState = {
@@ -84,14 +92,55 @@ export default defineContentScript({
         mode: SHADOW_MODE,
         css: import.meta.env.BROWSER === 'firefox' ? css : css + noticeCss,
         isolateEvents: true,
-        onMount(container) {
+        onMount(container, shadow) {
+          // the user begins to select in the bubble itself
+          shadow.addEventListener('pointerdown', (e) => { if ((e.target as Element).closest('.body')) container.classList.remove('spanned'); });
+          for (const t of POINTER_AND_FOCUS) shadow.addEventListener(t, (e) => { if (layer) e.stopPropagation(); }, { passive: true });
           container.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); actions.close(); } });
           return container;
         },
-        onRemove(container) { if (container) render(null, container); },
+        onRemove(container) {
+          shown?.disconnect();
+          layer = undefined;
+          if (container) render(null, container);
+        },
       });
       ui.mount();
     })());
+
+    /**
+     * Puts the host where a click reaches it, for a selection at `n`. While the page has a modal dialog, a popover or a fullscreen
+     * element open, that is only inside of it and as a popover (measured in Zen and Brave; as a popover from outside we stay inert
+     * under a dialog). Otherwise last in <html>: of two elements with the highest z-index the later one is on top.
+     * Only when icon or bubble appear: a move restarts their animation and ends a drag.
+     */
+    const seat = (n?: Node) => {
+      const { shadowHost: host, shadow } = ui!;
+      const to = n && (layerOf(n) ?? focusedModal());
+      // a child of an element with a shadow root is displayed only where that has a slot for it
+      const parent = to ? to.shadowRoot ?? to : document.documentElement;
+      if (layer === to && host.parentNode === parent && (to ? host.matches(':popover-open') : host === parent.lastElementChild)) return spanned();
+      const focused = shadow.activeElement as HTMLElement | null;
+      host.removeAttribute('popover');
+      parent.append(host);
+      layer = to;
+      if (to) {
+        host.setAttribute('popover', 'manual');
+        try { host.showPopover(); } catch { /* removed or closed by the page's own beforetoggle listener */ }
+        if (!host.matches(':popover-open') || !host.getClientRects().length) return seat();
+        shown ??= new ResizeObserver(() => { if (layer && !host.getClientRects().length) actions.close(); });
+        shown.observe(host);
+      } else shown?.disconnect();
+      focused?.focus({ preventScroll: true });
+      spanned();
+    };
+    /** Chromium paints the user's selection also over our words where it runs to the end of the dialog, as after a triple click. */
+    const spanned = () => {
+      const sel = layer && document.getSelection();
+      ui!.uiContainer.classList.toggle('spanned', !!sel && sel.rangeCount > 0 && sel.getRangeAt(0).intersectsNode(ui!.shadowHost));
+    };
+    /** Out of the page's layer as soon as nothing of us is shown there. */
+    const leave = () => { if (layer && !view.panel && !view.icon) seat(); };
 
     // ctx.isInvalid: the add-on was updated under an open page. Chrome leaves this script running without a background, where
     // i18n and messages throw; reading isInvalid then removes the bubble and every listener of ctx.
@@ -106,6 +155,8 @@ export default defineContentScript({
     const hideIcon = () => {
       clearTimeout(iconTimer);
       if (view.icon) { view.icon = undefined; paint(); }
+      if (!view.panel) pending = undefined;  // it holds a node of the page
+      leave();
     };
 
     const translate = (engine?: EngineId) => {
@@ -139,7 +190,9 @@ export default defineContentScript({
       if (!s) return;
       await ensureUi();
       stopAudio();
-      hideIcon();
+      clearTimeout(iconTimer);
+      view.icon = undefined;
+      seat(picked.node);
       view.speaking = false;
       view.anchor = picked.rect;
       view.panel = {
@@ -227,7 +280,9 @@ export default defineContentScript({
         if (view.panel) { reqId++; void send({ type: 'cancel' }).catch(() => {}); }
         view.panel = undefined;
         view.icon = undefined;
+        pending = undefined;
         paint();
+        leave();
       },
       agree() {
         const p = view.panel;
@@ -258,6 +313,7 @@ export default defineContentScript({
       if (view.panel && view.panel.text === picked.text) return;
       pending = picked;
       await ensureUi();
+      if (!view.panel) seat(picked.node);
       const f = frame(ui!.shadowHost), size = ICON_SIZE * f.k + 4;
       const x = Math.max(4, Math.min((px ?? picked.rect.right) + 6, f.vw - size));
       const y = Math.max(4, Math.min((py ?? picked.rect.bottom) + 10, f.vh - size));
@@ -294,8 +350,12 @@ export default defineContentScript({
       keyTimer = window.setTimeout(() => void check(), 250);
     }, { capture: true });
 
-    ctx.addEventListener(document, 'keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && (view.panel || view.icon)) actions.close();
+    // window, not document: before the listeners that the page added to its document when it was loaded
+    ctx.addEventListener(window, 'keydown', (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !(view.panel || view.icon)) return;
+      // The browser, or the page, would close the dialog with the same key press. Not for the icon alone, which nobody opened.
+      if (view.panel && layer) { e.preventDefault(); e.stopImmediatePropagation(); }
+      actions.close();
     }, { capture: true });
 
     ctx.addEventListener(window, 'scroll', () => { if (view.icon && !view.panel) hideIcon(); }, { capture: true, passive: true });

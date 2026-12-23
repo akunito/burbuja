@@ -5,6 +5,9 @@
   position: fixed !important; left: 0 !important; top: 0 !important; width: 100px !important; height: 0 !important;
   z-index: 2147483647 !important; display: block !important; direction: ltr !important;
 }
+/* The host is a popover while it is inside a dialog of the page (index.tsx): the reset undoes the browser's [popover] style, but
+   not what a page paints behind every popover. */
+:host::backdrop { display: none !important; }
 /* px only: rem would follow the page's <html> font-size through the shadow root. */
 .root {
   --bg: #1b1f2a; --bg2: #232838; --fg: #e8ebf2; --muted: #9aa3b5; --line: #31384a; --accent: #6ea8ff;
@@ -18,6 +21,7 @@
   --accent-fg: #ffffff; --danger: #c43c3c; --shadow: 0 12px 32px rgba(20, 30, 50, .18), 0 2px 6px rgba(20, 30, 50, .12);
 }
 .root * { box-sizing: border-box; }
+.spanned * { user-select: none !important; }
 button, select { font: inherit; color: inherit; }
 
 .icon {
@@ -30,9 +34,12 @@ button, select { font: inherit; color: inherit; }
 
 .panel {
   position: fixed; width: 400px; max-width: calc(100vw - 16px); max-height: min(380px, calc(100vh - 16px)); display: flex; flex-direction: column;
-  background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
   animation: pop .12s ease-out;
 }
+/* The corners, not overflow:hidden on the panel, which cut the engine menu: it may be higher than the bubble. */
+.bar { border-radius: 11px 11px 0 0; }
+.foot { border-radius: 0 0 11px 11px; }
 @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .icon, .panel { animation: none; } }
 
@@ -81,7 +88,7 @@ button, select { font: inherit; color: inherit; }
 .spacer { flex: 1; }
 .toast { font-size: 12px; color: var(--accent); margin-right: 6px; }
 .menu {
-  position: absolute; left: 8px; bottom: 38px; min-width: 160px; padding: 4px; background: var(--bg); border: 1px solid var(--line);
+  position: absolute; left: 8px; min-width: 160px; max-height: calc(100vh - 16px); overflow: auto; padding: 4px; background: var(--bg); border: 1px solid var(--line);
   border-radius: 9px; box-shadow: var(--shadow); cursor: default;
 }
 .menu button { display: block; width: 100%; text-align: left; padding: 6px 10px; border: 0; border-radius: 6px; background: none; cursor: pointer; }

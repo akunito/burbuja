@@ -16,7 +16,7 @@ MOCK = None
 
 # Chrome has no data-collection consent: the key is saved without a prompt (deepl_key below)
 FIREFOX_ONLY = {'options_deepl_consent', 'deepl_first_without_consent'}
-CONSENT = ['consent_button', 'consent_refused', 'consent_other_tab', 'consent_by_keyboard', 'consent_worker_stopped', 'consent_listen', 'consent_not_for_test', 'consent_looks']
+CONSENT = ['consent_button', 'consent_refused', 'consent_other_tab', 'consent_by_keyboard', 'consent_in_dialog', 'consent_worker_stopped', 'consent_listen', 'consent_not_for_test', 'consent_looks']
 OWN = ['shields', 'strict_csp', 'copy_on_http', 'shortcut_key', 'listen_fallback', 'deepl_key', 'key_hidden_from_pages', 'sw_stopped', 'sw_stopped_settings', 'sw_stopped_deepl', 'sw_stopped_listen', *CONSENT, 'updated_under_open_page']
 ALL = [n for n in zen.ALL if n not in FIREFOX_ONLY] + OWN
 BLOCKED = zen.BLOCKED
@@ -460,6 +460,35 @@ def focused(d):
     return d.execute_script("""
         const inner = document.querySelector('burbuja-ui')?.shadowRoot?.activeElement;
         return inner ? inner.dataset.testid ?? inner.localName : document.activeElement?.id || document.activeElement?.localName;""")
+
+
+def consent_in_dialog(d):
+    """The notice takes the focus and gives it back, over a page dialog that wants to keep it, and when our host has to move
+    because the page put something after it."""
+    def shortcut():
+        ActionChains(d).key_down(Keys.ALT).key_down(Keys.SHIFT).send_keys('Y').key_up(Keys.SHIFT).key_up(Keys.ALT).perform()
+        wait_notice(d)
+        wait(d, lambda: focused(d) == 'consent-text', 2, f'focus on {focused(d)}')
+    field = "const f = document.createElement('input'); f.id = 'field'; f.value = 'house'; arguments[0].append(f); f.focus(); f.select()"
+    with without_consent(d):
+        d.get(f'{PAGES}/layers.html')
+        d.execute_script("document.getElementById('modal').showModal()")
+        d.execute_script(field, d.find_element(By.ID, 'modal'))
+        shortcut()
+        assert zen.hosts(d) == ['in modal popover'], zen.hosts(d)
+        ActionChains(d).send_keys(Keys.TAB).perform()
+        assert focused(d) == 'a', focused(d)
+        close_bubble(d)
+        assert focused(d) == 'field', f'focus on {focused(d)} after closing'
+        assert d.execute_script("return document.getElementById('modal').open"), 'Esc closed the dialog too'
+        d.get(f'{PAGES}/layers.html')
+        d.execute_script(field, d.find_element(By.TAG_NAME, 'body'))
+        shortcut()
+        d.execute_script("document.documentElement.append(document.createElement('div')); getSelection().selectAllChildren(document.getElementById('pl'))")
+        shortcut()
+        zen.at_home(d)
+        close_bubble(d)
+        assert focused(d) == 'field', f'focus on {focused(d)} after our host moved'
 
 
 def consent_by_keyboard(d):

@@ -16,7 +16,9 @@ OUT = '/app/.output/e2e'
 ALL = ['loads', 'translate_paragraph', 'change_source', 'switch_engine', 'swap', 'word_dictionary', 'copy',
        'close_paths', 'input_ignored', 'hostile_page', 'covering_page', 'beside_scrollbars', 'root_transform', 'root_zoom', 'rtl_page', 'source_label_fits', 'listen',
        'drag_moves', 'drag_stays_put', 'drag_clamped', 'drag_reset_on_new_selection', 'drag_not_from_controls',
-       'press_does_not_block_next_icon', 'cancelled_press_does_not_block_next_icon', 'command_reopens_moved', 'command_during_drag', 'drag_keeps_field_focus', 'drag_when_page_stops_mousedown', 'page_drag_after_cut_drag', 'engine_menu_at_once',
+       'press_does_not_block_next_icon', 'cancelled_press_does_not_block_next_icon', 'command_reopens_moved', 'command_during_drag', 'drag_keeps_field_focus', 'drag_when_page_stops_mousedown', 'page_drag_after_cut_drag', 'engine_menu_at_once', 'engine_menu_fits',
+       'layer_modal', 'layer_clipped', 'layer_popover', 'layer_nested', 'layer_popover_in_dialog', 'layer_fullscreen', 'layer_shadow', 'layer_slotted', 'layer_host_without_slot', 'shadow_text',
+       'layer_root_scaled', 'layer_editable', 'layer_light_dismiss', 'layer_select_all', 'layer_not_selected', 'layer_closed_under_bubble', 'layer_rerendered', 'layer_command', 'later_sibling', 'host_stays_put',
        'options_render', 'options_engine_test', 'options_deepl_consent', 'deepl_first_without_consent', 'options_target', 'options_excluded', 'options_shortcut_mode', 'options_light_theme',
        'options_two_tabs', 'options_quick_moves', 'options_typing', 'options_typing_then_other_tab', 'options_leave_at_once',
        'live_target', 'live_excluded', 'live_trigger', 'live_engines', 'live_icon', 'live_after_back']
@@ -29,7 +31,10 @@ def wait(d, fn, timeout=10, msg=''):
 
 
 def root(d):
-    return d.execute_script("const h=document.querySelector('burbuja-ui');return h&&h.shadowRoot")
+    # also inside the page's own open shadow roots: the bubble follows a dialog into one
+    return d.execute_script("""
+        const find = (r) => { let h = r.querySelector('burbuja-ui'); if (!h) for (const e of r.querySelectorAll('*')) if (e.shadowRoot && (h = find(e.shadowRoot))) break; return h; };
+        return find(document)?.shadowRoot ?? null;""")
 
 
 def q(d, sel):
@@ -509,6 +514,473 @@ def engine_menu_at_once(d):
     wait_result(d)
     time.sleep(0.3)
     assert q(d, '.menu [data-engine=bing]'), 'the menu closed itself'
+
+
+# Every entry of the open menu: its four corners and its middle belong to it on screen (nothing cuts or covers them).
+MENU_CUT = """
+  const root = arguments[0], bad = [];
+  const all = [...root.querySelectorAll('.menu button')];
+  for (const b of all) {
+    const r = b.getBoundingClientRect(), v = document.scrollingElement;
+    if (r.left < 0 || r.top < 0 || r.right > v.clientWidth || r.bottom > v.clientHeight) { bad.push(b.textContent + ' outside the window'); continue; }
+    for (const [x, y] of [[8, 4], [r.width - 8, 4], [8, r.height - 4], [r.width - 8, r.height - 4], [r.width / 2, r.height / 2]])
+      if (!b.contains(root.elementFromPoint(r.left + x, r.top + y))) { bad.push(`${b.textContent} cut at ${Math.round(x)},${Math.round(y)}`); break; }
+  }
+  return [all.map((b) => b.dataset.engine), bad];"""
+ENGINES_SHOWN = ['google', 'google-gtx', 'bing', 'deepl']
+
+
+def open_menu(d):
+    q(d, '[data-testid=engine]').click()
+    wait(d, lambda: q(d, '.menu button'), msg='no menu')
+
+
+def engine_menu_fits(d):
+    """Each entry is visible and takes a click: one-line and long bubble, at the text, right after a drag to every corner and
+    along the top edge, in both themes, with one to four engines, in a low window."""
+    size = d.get_window_size()
+
+    def check(what, want):
+        open_menu(d)
+        shown, bad = d.execute_script(MENU_CUT, root(d))
+        assert len(shown) == want and not bad, f'{what}: {want} engines, shown {shown}, {bad}, panel {box(d)}'
+
+    def close_menu():
+        q(d, '[data-testid=engine]').click()  # the button is not under its menu
+        wait(d, lambda: q(d, '.menu') is None, msg='menu stays')
+
+    try:
+        for theme in ('dark', 'light'):
+            for n in (4, 3, 2, 1):
+                goto_options(d)
+                set_storage(d, 'sync', {'settings': {'theme': theme, 'engines': [{'id': x, 'enabled': i < n} for i, x in enumerate(ENGINES_SHOWN)]}})
+                time.sleep(0.2)
+                d.get(f'{PAGES}/basic.html')
+                open_settled(d, 'pl')
+                assert box(d)[3] - box(d)[1] < 200, f'not a one-line bubble: {box(d)}'
+                check(f'{theme}, at the text', n)
+                d.save_screenshot(f'{OUT}/menu-{theme}-{n}.png')
+                close_menu()
+                vw, vh = free_area(d)
+                for where in ((1, 1), (vw - 2, 1), (vw - 2, vh - 2), (1, vh - 2), (vw / 2, 60)):
+                    press_drag(d, bar_point(d), where)
+                    check(f'{theme}, dragged to {where} of {vw}x{vh}', n)
+                    close_menu()
+                # the menu follows a drag that starts while it is open
+                open_menu(d)
+                press_drag(d, bar_point(d), (1, 1))
+                shown, bad = d.execute_script(MENU_CUT, root(d))
+                assert len(shown) == n and not bad, f'{theme}, dragged open to the top: {bad}'
+        d.set_window_size(size['width'], 330)
+        goto_options(d)
+        set_storage(d, 'sync', {'settings': {}})
+        time.sleep(0.2)
+        d.get(f'{PAGES}/basic.html')
+        open_settled(d, 'pl')
+        check(f'low window {free_area(d)}', 4)
+        q(d, '.menu [data-engine=bing]').click()
+        wait(d, lambda: q(d, '[data-testid=engine]') and q(d, '[data-testid=engine]').text.startswith('Bing'), msg='the entry took no click')
+        # rounded corners, and a long text still scrolls inside
+        d.set_window_size(size['width'], size['height'])
+        out = q(d, '[data-testid=out]')
+        d.execute_script("arguments[0].textContent = 'word '.repeat(2000)", out)
+        r = d.execute_script("""
+            const p = arguments[0], b = p.getBoundingClientRect(), root = p.getRootNode(), body = p.querySelector('.body');
+            body.scrollTop = 1e6;
+            const at = (x, y) => p.contains(root.elementFromPoint(x, y));
+            return { height: b.height, scrolled: body.scrollTop > 100, corners: [at(b.left + 1, b.top + 1), at(b.right - 1, b.top + 1), at(b.left + 1, b.bottom - 1), at(b.right - 1, b.bottom - 1)] };""", q(d, '[data-testid=panel]'))
+        assert r['height'] <= 381 and r['scrolled'] and not any(r['corners']), r
+    finally:
+        d.set_window_size(size['width'], size['height'])
+        goto_options(d)
+        set_storage(d, 'sync', {'settings': {}})
+        time.sleep(0.2)
+
+
+# BUR-19: the page has a modal dialog, a popover or a fullscreen element open (tests/e2e/pages/layers.html).
+
+def js(d, body, *a):
+    return d.execute_script(f'const $ = (id) => document.getElementById(id); {body}', *a)
+
+
+def triple(d, x, y):
+    a = ActionBuilder(d)
+    a.pointer_action.move_to_location(int(x), int(y)).click().click().click()
+    a.perform()
+
+
+def hosts(d):
+    """Where our host is: one, last in <html>, no trace of a popover."""
+    return d.execute_script("""
+        const all = [], walk = (r) => { for (const e of r.querySelectorAll('*')) { if (e.localName === 'burbuja-ui') all.push(e); if (e.shadowRoot) walk(e.shadowRoot); } };
+        walk(document);
+        return all.map((h) => `${h === document.documentElement.lastElementChild ? 'last in html' : 'in ' + (h.parentNode.id || h.parentNode.localName || 'shadow root')}${h.hasAttribute('popover') ? ' popover' : ''}`);""")
+
+
+def at_home(d):
+    assert hosts(d) == ['last in html'], f'host left at {hosts(d)}'
+
+
+def in_layer(d, text, is_open, esc=True, width=400):
+    """The whole use of the bubble over an open layer of the page: `text` and `is_open` are scripts that return the element
+    with the text and whether the layer is still open."""
+    seen = lambda: d.execute_script('return (window.wrappedJSObject ?? window).seen?.join()') if d.name == 'firefox' else d.main_world('seen.join()')
+    t = d.execute_script(f'const r = ({text}).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]')
+    p = (t[0] + 60, (t[1] + t[3]) / 2)
+    before = seen()
+    triple(d, *p)
+    icon = wait(d, lambda: q(d, '[data-testid=icon]'), 3, 'icon did not appear')
+    time.sleep(0.2)
+    i = rect(d, icon)
+    assert near(i[:2], (int(p[0]) + 6, int(p[1]) + 10), 2), f'icon at {i[:2]}, pointer at {p}'
+    a = ActionBuilder(d)  # real clicks at the place, no help from the driver
+    a.pointer_action.move_to_location(int((i[0] + i[2]) / 2), int((i[1] + i[3]) / 2)).click()
+    a.perform()
+    wait_result(d)
+    time.sleep(0.3)
+    b = box(d)
+    assert abs(b[0] - t[0]) < 3 and 0 <= b[1] - t[3] < 15, f'panel at {b[:2]}, text {t}'
+    assert near((b[2] - b[0],), (width,)), f'panel {b}'
+    drag_by(d, bar_point(d), 250, 150)
+    r = rect(d, q(d, '[data-testid=copy]'))
+    a = ActionBuilder(d)
+    a.pointer_action.move_to_location(int((r[0] + r[2]) / 2), int((r[1] + r[3]) / 2)).click()
+    a.perform()
+    wait(d, lambda: q(d, '.toast'), 3, 'a click on Copy does nothing')
+    assert d.execute_script(f'return {is_open}'), 'using the bubble closed the layer of the page'
+    assert seen() == before, f'the page saw our events: {seen()}'
+    assert d.execute_script('return getSelection().toString().trim()'), 'page selection gone'
+    if not esc:
+        return
+    ActionChains(d).send_keys(Keys.ESCAPE).perform()
+    wait(d, lambda: q(d, '[data-testid=panel]') is None, 3, 'Esc did not close the bubble')
+    time.sleep(0.2)
+    assert d.execute_script(f'return {is_open}'), 'Esc closed the layer of the page together with the bubble'
+    assert seen() == before, f'the page got the Esc of the bubble: {seen()}'
+    at_home(d)
+
+
+def esc_closes_layer(d, is_open):
+    ActionChains(d).send_keys(Keys.ESCAPE).perform()
+    wait(d, lambda: not d.execute_script(f'return {is_open}'), 3, 'the next Esc is not the page\'s')
+
+
+def by_id(x):
+    return f"document.getElementById('{x}')"
+
+
+def layer_modal(d):
+    """Bubble outside the box of the dialog, whose page closes it on any click there and takes the focus back; twice, as the
+    second time the host already exists."""
+    d.get(f'{PAGES}/layers.html')
+    js(d, "$('modal').showModal()")
+    for _ in range(2):
+        in_layer(d, by_id('modal-t'), "document.getElementById('modal').open")
+    d.save_screenshot(f'{OUT}/layer-modal.png')
+    esc_closes_layer(d, "document.getElementById('modal').open")
+    open_panel(d, 'pl')  # and the page itself again
+
+
+def layer_clipped(d):
+    d.get(f'{PAGES}/layers.html')
+    js(d, "$('clipped').showModal()")
+    in_layer(d, by_id('clipped-t'), "document.getElementById('clipped').open")
+    triple(d, *[x + 10 for x in rect(d, d.find_element(By.ID, 'clipped-t'))[:2]])
+    wait(d, lambda: q(d, '[data-testid=icon]')).click()
+    wait_result(d)
+    time.sleep(0.3)
+    assert not covered(d, q(d, '[data-testid=panel]')), covered(d, q(d, '[data-testid=panel]'))
+    drag_by(d, foot_point(d), 300, 250)
+    assert not covered(d, q(d, '[data-testid=panel]')), 'cut by the dialog'
+    d.save_screenshot(f'{OUT}/layer-clipped.png')
+
+
+def layer_popover(d):
+    d.get(f'{PAGES}/layers.html')
+    js(d, "$('auto').showPopover()")
+    is_open = "document.getElementById('auto').matches(':popover-open')"
+    in_layer(d, by_id('auto-t'), is_open)
+    # the page styles [popover] and its backdrop: none of it on ours
+    triple(d, *[x + 10 for x in rect(d, d.find_element(By.ID, 'auto-t'))[:2]])
+    wait(d, lambda: q(d, '[data-testid=icon]')).click()
+    wait_result(d)
+    got = d.execute_script("""
+        const h = document.querySelector('burbuja-ui'), c = getComputedStyle(h), r = h.getBoundingClientRect();
+        return [h.matches(':popover-open'), [r.left, r.top, r.width, r.height].join(), c.backgroundColor, c.borderTopWidth, c.paddingTop, c.marginTop, c.overflow, c.transitionDuration, getComputedStyle(h, '::backdrop').display];""")
+    assert got == [True, '0,0,100,0', 'rgba(0, 0, 0, 0)', '0px', '0px', '0px', 'visible', '0s', 'none'], got
+    d.save_screenshot(f'{OUT}/layer-popover.png')
+    close_bubble(d)
+    esc_closes_layer(d, is_open)
+
+
+def layer_nested(d):
+    d.get(f'{PAGES}/layers.html')
+    js(d, "$('outer').showModal(); $('inner').showModal()")
+    in_layer(d, by_id('inner-t'), "document.getElementById('inner').open && document.getElementById('outer').open")
+    esc_closes_layer(d, "document.getElementById('inner').open")  # Brave closes both: dialogs opened without a click share one Esc
+
+
+def layer_popover_in_dialog(d):
+    d.get(f'{PAGES}/layers.html')
+    js(d, "$('outer').showModal(); $('within').showPopover()")
+    in_layer(d, by_id('within-t'), "document.getElementById('within').matches(':popover-open') && document.getElementById('outer').open")
+
+
+def layer_fullscreen(d):
+    """Esc belongs to the browser there: it leaves fullscreen, and only what is left of the key press is ours."""
+    d.get(f'{PAGES}/layers.html')
+    d.find_element(By.ID, 'go-fs').click()
+    wait(d, lambda: d.execute_script('return !!document.fullscreenElement'), 5, 'no fullscreen')
+    time.sleep(0.5)
+    try:
+        in_layer(d, by_id('fs-t'), '!!document.fullscreenElement', esc=False)
+        d.save_screenshot(f'{OUT}/layer-fullscreen.png')
+        ActionChains(d).send_keys(Keys.ESCAPE).perform()
+        time.sleep(0.7)
+        full, there = d.execute_script('return !!document.fullscreenElement'), bool(q(d, '[data-testid=panel]'))
+        print(f'   after one Esc: fullscreen {full}, bubble {there}')
+        assert not full
+        if there:  # out of fullscreen it is still usable, and the next Esc closes it
+            assert not covered(d, q(d, '[data-testid=panel]'))
+            close_bubble(d)
+        at_home(d)
+    finally:
+        d.execute_script('if (document.fullscreenElement) document.exitFullscreen()')
+        time.sleep(0.5)
+
+
+def layer_shadow(d):
+    """Dialog and text inside an open shadow root."""
+    d.get(f'{PAGES}/layers.html')
+    dlg = "document.getElementById('sh-own').shadowRoot.querySelector('dialog')"
+    d.execute_script(f'{dlg}.showModal()')
+    in_layer(d, f"{dlg}.querySelector('p')", f'{dlg}.open')
+
+
+def layer_slotted(d):
+    """Text of the page shown through a <slot> in a dialog, or in a popover, inside a shadow root."""
+    dlg = "document.getElementById('sh-slot').shadowRoot.querySelector('dialog')"
+    for show, is_open in ((f'{dlg}.showModal()', f'{dlg}.open'), (f"{dlg}.popover = 'auto'; {dlg}.showPopover()", f"{dlg}.matches(':popover-open')")):
+        d.get(f'{PAGES}/layers.html')
+        d.execute_script(show)
+        in_layer(d, by_id('slot-t'), is_open)
+
+
+def layer_host_without_slot(d):
+    """The popover is a custom element: a child appended to it is not shown, its shadow root has no place for one."""
+    d.get(f'{PAGES}/layers.html')
+    js(d, "$('self').showPopover()")
+    in_layer(d, by_id('self-t'), "document.getElementById('self').matches(':popover-open')")
+    # the same with a closed root: no way in, so the host stays in the page, displayed
+    d.execute_script("""
+        const e = document.createElement('div'); e.popover = 'auto';
+        e.attachShadow({ mode: 'closed' }).innerHTML = '<slot name="title"></slot>';
+        e.innerHTML = '<p slot="title" id="closed-t">Dzień dobry, jak się masz dzisiaj?</p>';
+        document.body.append(e); e.showPopover();""")
+    triple(d, *[x + 10 for x in rect(d, d.find_element(By.ID, 'closed-t'))[:2]])
+    wait(d, lambda: q(d, '[data-testid=icon]'), 3, 'icon did not appear')
+    at_home(d)
+
+
+def layer_root_scaled(d):
+    """A transform on <html> does not reach what is above the page, a zoom does."""
+    for css, width in (('transform: translate(40px, 30px) scale(1.1); transform-origin: 0 0', 400), ('zoom: 1.25', 500)):
+        d.get(f'{PAGES}/layers.html')
+        js(d, "document.documentElement.style.cssText = arguments[0]; $('modal').showModal()", css)
+        in_layer(d, by_id('modal-t'), "document.getElementById('modal').open", width=width)
+
+
+def layer_editable(d):
+    """The popover is itself the text being edited (only the shortcut translates there): our host must not become part of it."""
+    with command_page(d, 'layers.html') as send:
+        js(d, "const e = $('auto'); e.contentEditable = 'true'; e.showPopover(); e.focus(); window.edited = 0; new MutationObserver(() => edited++).observe(e, { childList: true, subtree: true })")
+        select_by_script(d, 'auto-t')
+        send()
+        wait_result(d)
+        assert hosts(d) == ['last in html'] and d.execute_script('return edited') == 0, f'{hosts(d)}, {d.execute_script("return edited")} changes in the text'
+
+
+def shadow_text(d):
+    """No dialog at all: text inside a shadow root in a shadow root."""
+    d.get(f'{PAGES}/basic.html')
+    d.execute_script("""
+        const a = document.createElement('div'); document.body.prepend(a);
+        const b = a.attachShadow({ mode: 'open' }).appendChild(document.createElement('div'));
+        b.attachShadow({ mode: 'open' }).innerHTML = '<p style="margin:0">Dzień dobry, jak się masz dzisiaj?</p>';""")
+    triple(d, 100, 52)
+    wait(d, lambda: q(d, '[data-testid=icon]'), 3, 'icon did not appear').click()
+    assert 'cómo' in wait_result(d).text.lower()
+    close_bubble(d)
+    triple(d, 100, 400)  # empty page: nothing selected, no icon
+    time.sleep(0.4)
+    assert q(d, '[data-testid=icon]') is None, 'icon without a selection'
+
+
+def layer_light_dismiss(d):
+    """<dialog closedby=any>: the browser itself closes it on a press outside."""
+    d.get(f'{PAGES}/layers.html')
+    js(d, "const e = $('inner'); document.body.append(e); e.setAttribute('closedby', 'any'); e.showModal()")
+    in_layer(d, by_id('inner-t'), "document.getElementById('inner').open")
+
+
+def layer_select_all(d):
+    """Ctrl+A in a dialog. In Zen the selection then starts at <body>, outside of the dialog."""
+    d.get(f'{PAGES}/layers.html')
+    js(d, "$('modal-b').remove(); $('modal').showModal()")
+    ActionChains(d).key_down(Keys.CONTROL).send_keys('a').key_up(Keys.CONTROL).perform()
+    icon = wait(d, lambda: q(d, '[data-testid=icon]'), 3, 'icon did not appear')
+    assert hosts(d) == ['in modal popover'], hosts(d)
+    icon.click()
+    wait(d, lambda: q(d, '[data-testid=panel]'), 3, 'the icon took no click')
+    close_bubble(d)
+    at_home(d)
+
+
+def layer_not_selected(d):
+    """Our host comes after the text, where a selection that runs to the end of the dialog (a triple click in Chromium, Ctrl+A)
+    includes it: neither its place nor its words may count as the user's."""
+    with command_page(d, 'layers.html') as send:
+        for show, el, text in (("$('auto').showPopover()", 'auto', 'auto-t'), ("$('modal-b').remove(); $('modal').showModal()", 'modal', 'modal-t')):
+            js(d, show)
+            want = d.find_element(By.ID, text).text
+            select = f"getSelection().setBaseAndExtent($('{text}'), 0, $('{el}'), $('{el}').childNodes.length)"
+            js(d, select)
+            assert d.execute_script('return getSelection().toString().trim()') == want
+            send()
+            wait_result(d)
+            js(d, select)  # again, now with our host in it
+            got = d.execute_script('return getSelection().toString().trim()')
+            print(f'   {el}: selected with the bubble open: {got!r}')
+            js(d, "window.old = arguments[0]; old.textContent = ''", q(d, '[data-testid=out]'))
+            send()
+            wait_result(d)
+            time.sleep(0.3)
+            assert next_to(d, text), f'{el}: bubble at {box(d)[:2]}, text at {rect(d, d.find_element(By.ID, text))}'
+            assert got == want, f'{el}: the page has our words in its selection: {got!r}'
+            d.save_screenshot(f'{OUT}/layer-spanned-{el}.png')
+            for x in ('out', 'from', 'engine'):
+                assert d.execute_script("return getComputedStyle(arguments[0]).userSelect", q(d, f'[data-testid={x}]')) == 'none', f"{x} is painted as part of the page's selection"
+            r = rect(d, q(d, '[data-testid=out]'))  # our own text can still be selected
+            a = ActionBuilder(d)
+            a.pointer_action.move_to_location(int(r[0]) + 20, int(r[1]) + 10).double_click()
+            a.perform()
+            assert d.execute_script("return getComputedStyle(arguments[0]).userSelect", q(d, '[data-testid=out]')) == 'text'
+            close_bubble(d)
+
+
+def layer_closed_under_bubble(d):
+    """The page closes its dialog (popover, the dialog around the popover) under the open bubble: the bubble goes too, and is
+    not back when the dialog opens again."""
+    for what, show, hide in (('dialog', "$('modal').showModal()", "$('modal').close()"), ('open attribute', "$('modal').showModal()", "$('modal').removeAttribute('open')"),
+                             ('popover', "$('auto').showPopover()", "$('auto').hidePopover()"), ('dialog around', "$('outer').showModal(); $('within').showPopover()", "$('outer').close()")):
+        d.get(f'{PAGES}/layers.html')
+        js(d, show)
+        text = {'popover': 'auto-t', 'dialog around': 'within-t'}.get(what, 'modal-t')
+        triple(d, *[x + 10 for x in rect(d, d.find_element(By.ID, text))[:2]])
+        wait(d, lambda: q(d, '[data-testid=icon]'), 3, 'icon did not appear').click()
+        wait_result(d)
+        assert hosts(d) != ['last in html'], 'not in the layer: nothing tested'
+        js(d, hide)
+        wait(d, lambda: q(d, '[data-testid=panel]') is None, 3, f'{what}: the bubble stays, invisible')
+        at_home(d)
+        if what != 'open attribute':
+            js(d, show)
+            time.sleep(0.3)
+            assert q(d, '[data-testid=panel]') is None and q(d, '[data-testid=icon]') is None, f'{what}: back by itself'
+            js(d, hide)
+        else:
+            js(d, "$('modal').remove()")  # without the attribute close() does nothing and the page stays inert
+        open_panel(d, 'pl')
+
+
+def layer_rerendered(d):
+    """A framework writes the dialog's content again, with the icon or the bubble in it: our host is gone with the old one."""
+    d.get(f'{PAGES}/layers.html')
+    js(d, "$('modal').showModal()")
+    html = js(d, "return $('modal').innerHTML")
+    for step in ('icon', 'panel', 'whole dialog'):
+        triple(d, *[x + 10 for x in rect(d, d.find_element(By.ID, 'modal-t'))[:2]])
+        icon = wait(d, lambda: q(d, '[data-testid=icon]'), 3, f'{step}: icon did not appear')
+        if step != 'icon':
+            icon.click()
+            wait_result(d)
+        assert hosts(d) == ['in modal popover'], f'{step}: {hosts(d)}'
+        if step == 'whole dialog':
+            js(d, "$('modal').remove()")
+        else:
+            js(d, "$('modal').innerHTML = arguments[0]", html)
+        time.sleep(0.4)
+        assert len(hosts(d)) <= 1 and q(d, '[data-testid=panel]') is None, f'{step}: {hosts(d)}'
+    open_panel(d, 'pl')
+    assert hosts(d) == ['last in html'], hosts(d)
+
+
+def layer_command(d):
+    """The shortcut again with other text selected, from the page into a dialog and back: one bubble, at the new text."""
+    with command_page(d, 'layers.html') as send:
+        select_by_script(d, 'pl')
+        send()
+        wait_result(d)
+        js(d, "$('modal').showModal(); $('modal-t').textContent = 'house'")
+        select_by_script(d, 'modal-t')
+        send()
+        wait_text(d, 'casa')
+        assert next_to(d, 'modal-t'), box(d)
+        assert hosts(d) == ['in modal popover'], hosts(d)
+        r = rect(d, q(d, '[data-testid=close]'))
+        a = ActionBuilder(d)
+        a.pointer_action.move_to_location(int(r[0]) + 10, int(r[1]) + 10).click()
+        a.perform()
+        wait(d, lambda: q(d, '[data-testid=panel]') is None, 3, 'the close button is dead')
+        at_home(d)
+
+
+def later_sibling(d):
+    """An element with the highest z-index comes into <html> after our host."""
+    d.get(f'{PAGES}/layers.html')
+    open_panel(d, 'pl')
+    close_bubble(d)
+    d.execute_script("const e = document.createElement('div'); e.className = 'max'; document.documentElement.append(e)")
+    for _ in range(2):
+        select_paragraph(d, 'pl')
+        icon = wait(d, lambda: q(d, '[data-testid=icon]'), msg='icon did not appear')
+        assert not covered(d, icon), covered(d, icon)
+        icon.click()
+        wait_result(d)
+        assert not covered(d, q(d, '[data-testid=panel]')), covered(d, q(d, '[data-testid=panel]'))
+        close_bubble(d)
+    assert hosts(d) == ['last in html'], hosts(d)
+
+
+def host_stays_put(d):
+    """A move restarts the animation and takes the focus away. On a page without layers the host is never moved, over a dialog
+    it goes in once and out once."""
+    d.get(f'{PAGES}/layers.html')
+    open_panel(d, 'pl')
+    close_bubble(d)
+    d.execute_script("""
+        window.moves = [];
+        new MutationObserver((l) => { for (const m of l) { for (const n of m.addedNodes) if (n.localName === 'burbuja-ui') moves.push('+' + (m.target.id || m.target.localName)); for (const n of m.removedNodes) if (n.localName === 'burbuja-ui') moves.push('-' + (m.target.id || m.target.localName)); } }).observe(document, { childList: true, subtree: true });""")
+    def use(el_id):
+        r = rect(d, d.find_element(By.ID, el_id))  # one press: a triple click may show the icon, close it and show it again
+        d.execute_script('getSelection().removeAllRanges()')  # a press on selected text would drag it
+        press_drag(d, (r[0] + 1, r[1] + 12), (r[0] + 100, r[1] + 12), (r[0] + 262, r[1] + 12))
+        wait(d, lambda: q(d, '[data-testid=icon]'), 3, 'icon did not appear').click()
+        wait(d, lambda: q(d, '[data-testid=panel]'))
+        time.sleep(0.3)
+        drag_by(d, bar_point(d), 100, 100)
+        wait_result(d)
+        q(d, '[data-testid=engine]').click()
+        wait(d, lambda: q(d, '.menu [data-engine=bing]')).click()
+        wait(d, lambda: q(d, '[data-testid=engine]') and q(d, '[data-testid=engine]').text.startswith('Bing'), msg='no switch to Bing')
+        close_bubble(d)
+        return d.execute_script('return [getSelection().toString().trim(), moves.splice(0)]')
+    text, got = use('pl')
+    assert text == 'Dzień dobry, jak się masz dzisiaj?', text  # the recorded one
+    assert got == [], f'moved on a plain page: {got}'
+    js(d, "$('modal').showModal()")
+    text, got = use('modal-t')
+    assert got == ['-html', '+modal', '-modal', '+html'], got
 
 
 def beside_scrollbars(d):

@@ -161,6 +161,14 @@ class Brave:
 
 # --- one page
 
+def refused(s):
+    m = BLOCKED.search(s['title']) or (len(s['text']) < 1200 and BLOCKED.search(s['text']))
+    if m:
+        raise NotTestable(f'bot check or wall: {m[0]!r}')
+    if s['status'] >= 400:
+        raise NotTestable(f'HTTP {s["status"]}')
+
+
 def load(d, url):
     slow = False
     try:
@@ -170,15 +178,14 @@ def load(d, url):
         d.execute_script('window.stop()')
     except WebDriverException as e:
         raise NotTestable(f'does not load: {str(e).splitlines()[0][:120]}')
+    # Before any wait: a browser may pass Cloudflare's check by itself a second later (superuser.com in Brave, 2026-12-23;
+    # stackoverflow.com answers with the same check), and the page behind it is then caught half loaded, without our script yet.
+    refused(state(d))
     time.sleep(2.5)  # late headers and consent banners
     end = time.monotonic() + 8
     while not (s := state(d))['ours'] and time.monotonic() < end:  # the site replaced its first document and still loads
         time.sleep(0.5)
-    m = BLOCKED.search(s['title']) or (len(s['text']) < 1200 and BLOCKED.search(s['text']))
-    if m:
-        raise NotTestable(f'bot check or wall: {m[0]!r}')
-    if s['status'] >= 400:
-        raise NotTestable(f'HTTP {s["status"]}')
+    refused(s)
     return s, slow
 
 
@@ -340,6 +347,23 @@ def shoot(b, name):
 
 
 class Local(http.server.SimpleHTTPRequestHandler):
+    checked = False
+
+    def do_GET(self):
+        """/bot-check: like Cloudflare's, a 403 that the browser passes by itself after a second. Behind it a page that is long in loading."""
+        if self.path == '/hangs.js':
+            time.sleep(15)
+        if self.path != '/bot-check':
+            return super().do_GET()
+        first, Local.checked = not Local.checked, True
+        body = (b'<title>Just a moment...</title><body><script>setTimeout(() => location.reload(), 1200)</script>' if first else
+                b'<title>Question - Local Overflow</title><body><p>Why is processing a sorted array faster?</p><script src="/hangs.js"></script>')
+        self.send_response(403 if first else 200)
+        self.send_header('Content-Type', 'text/html')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def log_message(self, *a):
         pass
 

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>layers</title>
+<style>
+  body { font: 16px/1.5 sans-serif; margin: 40px; }
+  dialog, [popover] { font: inherit; border: 1px solid #888; padding: 12px; width: 320px; height: 90px; margin: 120px 0 0 200px; }
+  dialog p, [popover] p, #fs p { margin: 0; }
+  /* what a page may say about its own popovers must not reach ours */
+  [popover] { inset: 0; background: #ffd; color: #300; overflow: auto; transition: opacity .3s; }
+  [popover]::backdrop { background: rgb(255, 0, 0); }
+  #clipped { overflow: hidden; transform: translate(60px, 40px) scale(1.2); transform-origin: 0 0; filter: drop-shadow(0 0 2px #000); }
+  #inner { margin: 160px 0 0 320px; }
+  #fs { background: #dfd; padding: 60px; overflow: hidden; }
+  .max { position: fixed; left: 0; top: 66px; width: 100%; height: 500px; z-index: 2147483647; background: #fc8; }
+</style></head>
+<body>
+<p id="pl">Dzień dobry, jak się masz dzisiaj?</p>
+<dialog id="modal"><p id="modal-t">Dzień dobry, jak się masz dzisiaj?</p><button id="modal-b">Page button</button></dialog>
+<dialog id="clipped"><p id="clipped-t">Dzień dobry, jak się masz dzisiaj?</p></dialog>
+<div id="auto" popover><p id="auto-t">Dzień dobry, jak się masz dzisiaj?</p></div>
+<dialog id="outer"><p>Outer</p><dialog id="inner"><p id="inner-t">Dzień dobry, jak się masz dzisiaj?</p></dialog>
+  <div id="within" popover><p id="within-t">Dzień dobry, jak się masz dzisiaj?</p></div></dialog>
+<div id="fs"><p id="fs-t">Dzień dobry, jak się masz dzisiaj?</p></div>
+<button id="go-fs">Fullscreen</button>
+<div id="sh-own"></div>
+<div id="sh-slot"><p id="slot-t">Dzień dobry, jak się masz dzisiaj?</p></div>
+<div id="self" popover><p id="self-t">Dzień dobry, jak się masz dzisiaj?</p></div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const css = '<style>dialog{width:320px;height:90px;margin:120px 0 0 200px;padding:12px}p{margin:0}</style>';
+  $('sh-own').attachShadow({ mode: 'open' }).innerHTML = css + '<dialog><p>Dzień dobry, jak się masz dzisiaj?</p></dialog>';
+  $('sh-slot').attachShadow({ mode: 'open' }).innerHTML = css + '<dialog><slot></slot></dialog>';
+  $('self').attachShadow({ mode: 'open' }).innerHTML = '<slot name="none"></slot><slot name="title"></slot>';
+  $('self').firstElementChild.slot = 'title';
+  $('go-fs').onclick = () => $('fs').requestFullscreen();
+  // what pages do to close a dialog or a popover by themselves, and a focus trap
+  const seen = window.seen = [];
+  for (const id of ['modal', 'clipped']) {
+    const el = $(id);
+    el.addEventListener('click', (e) => {
+      const r = el.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { seen.push('backdrop ' + e.target.localName); el.close(); }
+    });
+    el.addEventListener('focusin', (e) => { if (e.target.localName === 'burbuja-ui') { seen.push('trap'); $('modal-b').focus(); } });
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') seen.push('esc'); }, true);
+  for (const t of ['pointerdown', 'mousedown', 'click']) document.addEventListener(t, (e) => { if (e.target.localName === 'burbuja-ui') seen.push(t); });
+</script>
+</body></html>

@@ -4,7 +4,7 @@ Selection-translation bubble for Firefox/Zen: WXT + TypeScript + Preact, Firefox
 
 ## Gate
 
-`scripts/gate` before every push. The pre-push hook (`.githooks/pre-push`, enable once per clone with `git config core.hooksPath .githooks`; not enabled by default) runs it only when every pushed ref is HEAD and the tree is clean, so the gated tree is the pushed commit. Fast tier, ~16 s: typecheck, unit tests on captured engine replies, both builds, the repo rules in `scripts/checks.mjs` (self-tested; each message names the fix), web-ext lint against `scripts/web-ext-lint-baseline.json`. `scripts/gate --full`, ~100 s: runs the Zen and the Brave e2e on recorded engine replies first. Node never runs on the host: use `./scripts/npm …` / `./scripts/npx …` (docker).
+`scripts/gate` before every push. The pre-push hook (`.githooks/pre-push`, enable once per clone with `git config core.hooksPath .githooks`; not enabled by default) runs it only when every pushed ref is HEAD and the tree is clean, so the gated tree is the pushed commit. Fast tier, ~16 s: typecheck, unit tests on captured engine replies, both builds, the repo rules in `scripts/checks.mjs` (self-tested; each message names the fix), web-ext lint against `scripts/web-ext-lint-baseline.json`. `scripts/gate --full`, ~4 min: runs the Zen and the Brave e2e on recorded engine replies first. Node never runs on the host: use `./scripts/npm …` / `./scripts/npx …` (docker).
 
 ## Verify on the real surface
 

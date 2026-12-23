@@ -38,4 +38,5 @@ SITES = [
     ('pdf', 'PDF', ['https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf'], False),
     ('transform-root', 'transform on <html> (local page)', [f'{LOCAL}/transform.html'], False),
     ('zoom-root', 'zoom on <html> (local page)', [f'{LOCAL}/zoom.html'], False),
+    ('bot-check', 'a bot check that passes by itself (local page): must be "not testable: bot check"', [f'{LOCAL}/bot-check'], False),
 ]

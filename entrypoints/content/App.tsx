@@ -101,6 +101,7 @@ function Notice({ a }: { a: Actions }) {
 
 function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picked['rect']; a: Actions }) {
   const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   // both in viewport px, not in ours (frame())
   const at = useRef({ left: 0, top: 0 });
   const moved = useRef<{ left: number; top: number }>();  // where the user dropped the bubble
@@ -122,6 +123,13 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
     const p = at.current = m ? clampBox(m.left, m.top, w, h, f.vw, f.vh) : place(anchor, w, h, f.vw, f.vh);
     el.style.left = `${(p.left - f.x) / f.k}px`;
     el.style.top = `${(p.top - f.y) / f.k}px`;
+    const list = menuRef.current;
+    if (!list) return;
+    // above the engine button, under it where the window ends, over it in a window too low for both
+    const foot = list.offsetParent as HTMLElement, mh = list.offsetHeight * f.k, end = p.top + h;
+    const up = end - 39 * f.k - mh;
+    const top = clampBox(0, up >= 8 ? up : end - 5 * f.k, 0, mh, f.vw, f.vh).top;
+    list.style.top = `${(top - p.top) / f.k - el.clientTop - foot.offsetTop - foot.clientTop}px`;
   };
   useLayoutEffect(put);
   useEffect(() => { addEventListener('resize', put); return () => removeEventListener('resize', put); }, []);
@@ -209,7 +217,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
           </button>
         )}
         {menu && r?.ok && (
-          <div class="menu" role="menu">
+          <div class="menu" role="menu" ref={menuRef}>
             {ENGINE_IDS.filter((id) => p.enginesEnabled.includes(id)).map((id) => (
               <button role="menuitem" key={id} data-engine={id} aria-current={id === r.engine} onClick={() => { setMenu(false); a.useEngine(id); }}>{ENGINE_LABEL[id]}</button>
             ))}

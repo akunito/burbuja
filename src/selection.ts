@@ -6,6 +6,8 @@ export interface Picked {
   text: string;
   /** Viewport rect of the selection (or of the input holding it). */
   rect: { left: number; top: number; right: number; bottom: number };
+  /** Where it is: what layerOf() starts from. */
+  node: Node;
 }
 
 const isTextInput = (el: Element | null): el is HTMLInputElement | HTMLTextAreaElement =>
@@ -22,9 +24,9 @@ export function pickSelection(doc: Document, opts: { ignoreEditable: boolean; ma
     const text = active.value.slice(s, e).trim();
     if (!text || text.length > opts.maxChars) return null;
     const r = active.getBoundingClientRect();
-    return { text, rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom } };
+    return { text, rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, node: active };
   }
-  const sel = doc.getSelection();
+  const sel = selectionOf(doc);
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
   const anchor = sel.anchorNode;
   const anchorEl = anchor && (anchor.nodeType === 1 ? (anchor as Element) : anchor.parentElement);
@@ -32,11 +34,44 @@ export function pickSelection(doc: Document, opts: { ignoreEditable: boolean; ma
   if (opts.ignoreEditable && anchorEl && (anchorEl as HTMLElement).isContentEditable) return null;
   const text = sel.toString().trim();
   if (!text || text.length > opts.maxChars) return null;
-  const range = sel.getRangeAt(sel.rangeCount - 1);
+  let range = sel.getRangeAt(sel.rangeCount - 1);
+  if (opts.host && range.intersectsNode(opts.host)) {
+    // Our host is in the page's dialog, after the text, and the selection runs to the end of it: the boxes of the bubble would count.
+    range = range.cloneRange();
+    range.setEndBefore(opts.host);
+  }
   const rects = range.getClientRects();
   const last = rects.length ? rects[rects.length - 1]! : range.getBoundingClientRect();
   const all = range.getBoundingClientRect();
-  return { text, rect: { left: all.left, top: all.top, right: last.right, bottom: last.bottom } };
+  return { text, rect: { left: all.left, top: all.top, right: last.right, bottom: last.bottom }, node: anchor! };
+}
+
+/** Chromium shows a selection inside a shadow root as a collapsed one in front of its host; the root (if open) has the real one. */
+function selectionOf(doc: Document): Selection | null {
+  let sel = doc.getSelection();
+  while (sel?.isCollapsed) {
+    const inner = (sel.anchorNode?.childNodes[sel.anchorOffset] as Element | undefined)?.shadowRoot as (ShadowRoot & { getSelection?(): Selection | null }) | null | undefined;
+    if (!inner?.getSelection) break;
+    sel = inner.getSelection();
+  }
+  return sel;
+}
+
+/** The innermost open dialog, popover or fullscreen element of the page around `n`, also across slots and open shadow roots.
+ *  Not one that is being edited: our host would become part of the user's text. */
+export function layerOf(n: Node | null | undefined, open = ':modal,:popover-open,:fullscreen'): Element | undefined {
+  while (n && n !== document.documentElement) {
+    if (n.nodeType === 1 && (n as Element).matches(open) && !(n as HTMLElement).isContentEditable && !isTextInput(n as Element)) return n as Element;
+    n = (n as Element).assignedSlot ?? n.parentNode ?? (n as ShadowRoot).host;
+  }
+}
+
+/** The modal dialog with the focus. Ctrl+A in it gives a selection that starts at <body>, outside of it (measured in Zen; the text is
+ *  only that of the dialog, the rest of the page is inert). */
+export function focusedModal(): Element | undefined {
+  let a = document.activeElement;
+  while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+  return layerOf(a, ':modal');
 }
 
 export function hostExcluded(host: string, excluded: readonly string[]): boolean {
