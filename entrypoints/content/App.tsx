@@ -2,12 +2,13 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import type { TargetedPointerEvent } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ChainResult } from '../../src/engines/chain';
 import { ENGINE_IDS, type EngineId } from '../../src/engines/types';
 import { ENGINE_LABEL, errText, t } from '../../src/i18n';
 import type { Picked } from '../../src/selection';
-import { place } from '../../src/selection';
+import { clampBox, place } from '../../src/selection';
 
 export interface PanelState {
   text: string;
@@ -48,8 +49,13 @@ const I = {
   stop: <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>,
   copy: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>,
   gear: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>,
+  grip: <svg viewBox="0 0 8 14" fill="currentColor"><circle cx="2" cy="2" r="1.2"/><circle cx="6" cy="2" r="1.2"/><circle cx="2" cy="7" r="1.2"/><circle cx="6" cy="7" r="1.2"/><circle cx="2" cy="12" r="1.2"/><circle cx="6" cy="12" r="1.2"/></svg>,
   close: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>,
 };
+
+const onControl = (e: Event) => !!(e.target as Element).closest('select,button,a,.menu');
+// with the pointerdown default: would collapse the page selection or start one in the bubble
+const keepSelection = (e: Event) => { if (!onControl(e)) e.preventDefault(); };
 
 export function App({ s, a }: { s: ViewState; a: Actions }) {
   return (
@@ -70,7 +76,8 @@ export function App({ s, a }: { s: ViewState; a: Actions }) {
 
 function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picked['rect']; a: Actions }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // Where the user dropped the bubble. Valid for one open(): each one brings a new anchor object, while swap, language and engine keep it.
+  const moved = useRef<{ anchor: Picked['rect']; left: number; top: number }>();
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const r = p.result;
@@ -79,21 +86,48 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
   const effFrom = p.from === 'auto' ? detected : p.from;
   const effTo = r?.ok ? r.to : p.to;
 
-  useLayoutEffect(() => {
+  // Written straight to the element (its style prop is constant, so Preact never overwrites it): no render per pointermove.
+  const put = () => {
     const el = ref.current;
     if (!el) return;
-    const next = place(anchor, el.offsetWidth, el.offsetHeight, innerWidth, innerHeight);
-    if (!pos || Math.abs(next.top - pos.top) > 1 || Math.abs(next.left - pos.left) > 1) setPos(next);
-  });
+    const m = moved.current;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const { left, top } = m?.anchor === anchor ? clampBox(m.left, m.top, w, h, innerWidth, innerHeight) : place(anchor, w, h, innerWidth, innerHeight);
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  };
+  useLayoutEffect(put);
+  useEffect(() => { addEventListener('resize', put); return () => removeEventListener('resize', put); }, [anchor]);
+
+  const drag = (e: TargetedPointerEvent<HTMLDivElement>) => {
+    const el = ref.current;
+    if (!el || e.button !== 0 || !e.isPrimary || onControl(e)) return;
+    e.preventDefault();
+    const zone = e.currentTarget;
+    const dx = e.clientX - parseFloat(el.style.left), dy = e.clientY - parseFloat(el.style.top);
+    zone.setPointerCapture(e.pointerId);
+    zone.classList.add('dragging');
+    zone.onpointermove = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      moved.current = { anchor, ...clampBox(ev.clientX - dx, ev.clientY - dy, el.offsetWidth, el.offsetHeight, innerWidth, innerHeight) };
+      put();
+    };
+    // also fires after pointerup and pointercancel
+    zone.onlostpointercapture = () => {
+      zone.onpointermove = zone.onlostpointercapture = null;
+      zone.classList.remove('dragging');
+    };
+  };
   useEffect(() => { setMenu(false); }, [p.loading]);
   useEffect(() => { if (!copied) return; const id = setTimeout(() => setCopied(false), 1200); return () => clearTimeout(id); }, [copied]);
 
   return (
     <div
       class="panel" ref={ref} role="dialog" aria-label="Burbuja" data-testid="panel"
-      style={{ left: `${pos?.left ?? -9999}px`, top: `${pos?.top ?? 0}px` }}
+      style={{ left: '-9999px', top: '0px' }}
     >
-      <div class="bar">
+      <div class="bar" onPointerDown={drag} onMouseDown={keepSelection}>
+        <span class="grip" aria-hidden="true">{I.grip}</span>
         <select aria-label={t('uiSource')} title={t('uiSource')} data-testid="from" value={p.from} onChange={(e) => a.setFrom(e.currentTarget.value)}>
           <option value="auto">{detected ? t('uiDetected', s.langName(detected)) : t('uiAutoDetect')}</option>
           {s.langs.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
@@ -129,7 +163,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
         )}
       </div>
 
-      <div class="foot">
+      <div class="foot" onPointerDown={drag} onMouseDown={keepSelection}>
         {r?.ok && (
           <button class="chip" data-testid="engine" title={t('uiEngine', ENGINE_LABEL[r.engine])} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
             {ENGINE_LABEL[r.engine]} <span aria-hidden="true">▾</span>

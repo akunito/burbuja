@@ -71,8 +71,7 @@ export default defineContentScript({
         mode: SHADOW_MODE,
         css,
         isolateEvents: true,
-        onMount(container, _shadow, host) {
-          host.style.cssText = 'position:fixed!important;left:0!important;top:0!important;width:0!important;height:0!important;overflow:visible!important;z-index:2147483647!important;display:block!important;';
+        onMount(container) {
           container.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); actions.close(); } });
           return container;
         },
@@ -222,14 +221,16 @@ export default defineContentScript({
       iconTimer = window.setTimeout(hideIcon, ICON_TTL_MS);
     };
 
+    // a press that began in the bubble (a drag) may end over the page, e.g. when Esc removed the bubble meanwhile
+    let ourPress = false;
     ctx.addEventListener(document, 'pointerdown', (e: PointerEvent) => {
-      if (inOurUi(e)) return;
+      if ((ourPress = inOurUi(e))) return;
       pending = undefined;
       if (view.icon || view.panel) actions.close();
     }, { capture: true });
 
     ctx.addEventListener(document, 'pointerup', (e: PointerEvent) => {
-      if (e.button !== 0 || inOurUi(e)) return;
+      if (e.button !== 0 || ourPress || inOurUi(e)) return;
       const x = e.clientX, y = e.clientY;
       // the selection is final only after the mouseup default action
       setTimeout(() => void check(x, y), 0);

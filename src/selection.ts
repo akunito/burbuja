@@ -51,7 +51,10 @@ export function hostExcluded(host: string, excluded: readonly string[]): boolean
 export function place(r: Picked['rect'], w: number, h: number, vw: number, vh: number, gap = 8, margin = 8): { left: number; top: number } {
   let top = r.bottom + gap;
   if (top + h > vh - margin && r.top - gap - h >= margin) top = r.top - gap - h;
-  top = Math.max(margin, Math.min(top, vh - margin - h));
-  const left = Math.max(margin, Math.min(r.left, vw - margin - w));
-  return { left, top };
+  return clampBox(r.left, top, w, h, vw, vh, margin);
+}
+
+/** Nearest position that keeps a w×h box inside the viewport; a box that does not fit sticks to the top left margin. */
+export function clampBox(left: number, top: number, w: number, h: number, vw: number, vh: number, margin = 8): { left: number; top: number } {
+  return { left: Math.max(margin, Math.min(left, vw - margin - w)), top: Math.max(margin, Math.min(top, vh - margin - h)) };
 }

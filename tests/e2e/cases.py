@@ -12,7 +12,8 @@ PAGES = 'http://127.0.0.1:8765'
 OUT = '/app/.output/e2e'
 
 ALL = ['loads', 'translate_paragraph', 'change_source', 'switch_engine', 'swap', 'word_dictionary', 'copy',
-       'close_paths', 'input_ignored', 'hostile_page', 'listen',
+       'close_paths', 'input_ignored', 'hostile_page', 'covering_page', 'listen',
+       'drag_moves', 'drag_stays_put', 'drag_clamped', 'drag_reset_on_new_selection', 'drag_not_from_controls',
        'options_render', 'options_engine_test', 'options_deepl_consent', 'deepl_first_without_consent', 'options_target', 'options_excluded', 'options_shortcut_mode', 'options_light_theme']
 BLOCKED = ['fallback_when_google_blocked']
 OPTIONS = 'moz-extension://0b0b0b0b-0000-4000-8000-000000000001/options.html'
@@ -170,6 +171,160 @@ def hostile_page(d):
     bg = d.execute_script('return getComputedStyle(arguments[0]).backgroundColor', panel)
     assert bg == 'rgb(27, 31, 42)', f'panel background leaked: {bg}'
     d.save_screenshot(f'{OUT}/panel-hostile.png')
+
+
+def covered(d, el):
+    """What the page paints over el, on a 5x5 grid inside its box."""
+    return d.execute_script("""
+        const r = arguments[0].getBoundingClientRect(), hits = new Set();
+        for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
+          const e = document.elementFromPoint(r.left + 4 + (r.width - 8) * i / 4, r.top + 4 + (r.height - 8) * j / 4);
+          if (e?.localName !== 'burbuja-ui') hits.add(e ? e.className || e.localName : 'nothing');
+        }
+        return [...hits];""", el)
+
+
+def covering_page(d):
+    """Icon and panel over a sticky z-index:1 header and a z-index:2147483647 overlay that comes earlier in the DOM."""
+    d.get(f'{PAGES}/covering.html')
+    select_paragraph(d, 'pl')
+    icon = wait(d, lambda: q(d, '[data-testid=icon]'), msg='icon did not appear')
+    host = d.execute_script("const c=getComputedStyle(document.querySelector('burbuja-ui'));return `position:${c.position} z-index:${c.zIndex} display:${c.display}`")
+    print(f'   host {host}')
+    d.save_screenshot(f'{OUT}/covering-icon.png')
+    bad = {'icon': covered(d, icon)}
+    d.execute_script('arguments[0].click()', icon)  # a covered icon takes no real click, and the panel is checked too
+    wait_result(d)
+    time.sleep(0.3)
+    d.save_screenshot(f'{OUT}/covering-panel.png')
+    bad['panel'] = covered(d, q(d, '[data-testid=panel]'))
+    assert not any(bad.values()), f'covered by {bad}, host {host}'
+
+
+def box(d):
+    return rect(d, q(d, '[data-testid=panel]'))
+
+
+def press_drag(d, start, *points, release=True):
+    a = ActionBuilder(d, duration=30)
+    a.pointer_action.move_to_location(*map(int, start)).pointer_down()
+    for x, y in points:
+        a.pointer_action.move_to_location(int(x), int(y))
+    if release:
+        a.pointer_action.pointer_up()
+    a.perform()
+
+
+def bar_point(d):
+    """Left padding of the top bar: not on a select."""
+    b = box(d)
+    return b[0] + 6, b[1] + 22
+
+
+def foot_point(d):
+    r = rect(d, q(d, '.spacer'))
+    return (r[0] + r[2]) / 2, box(d)[3] - 20
+
+
+def near(a, b, tol=1.5):
+    return all(abs(x - y) <= tol for x, y in zip(a, b))
+
+
+def drag_by(d, start, dx, dy):
+    b = box(d)
+    press_drag(d, start, (start[0] + dx / 2, start[1] + dy / 2), (start[0] + dx, start[1] + dy))
+    assert q(d, '[data-testid=panel]'), 'the drag closed the bubble'
+    got = box(d)
+    assert near(got[:2], (b[0] + dx, b[1] + dy)), f'moved from {b[:2]} to {got[:2]}, expected +{dx},+{dy}'
+    return got
+
+
+def open_settled(d, el_id):
+    open_panel(d, el_id)
+    time.sleep(0.3)  # entry animation is 120 ms
+
+
+def drag_moves(d):
+    d.get(f'{PAGES}/basic.html')
+    open_settled(d, 'pl')
+    sel = d.execute_script('return getSelection().toString()')
+    drag_by(d, bar_point(d), 300, 200)
+    drag_by(d, foot_point(d), -120, 60)
+    time.sleep(0.3)  # the pointerup handler checks the selection in a timeout
+    assert d.execute_script('return getSelection().toString()') == sel, 'page selection changed by the drag'
+    assert q(d, '[data-testid=panel]') and q(d, '[data-testid=icon]') is None
+    d.save_screenshot(f'{OUT}/drag-moved.png')
+    # Esc in the middle of a drag, button released over the page: no icon
+    p = bar_point(d)
+    press_drag(d, p, (p[0] + 40, p[1] + 40), release=False)
+    ActionChains(d).send_keys(Keys.ESCAPE).perform()
+    wait(d, lambda: q(d, '[data-testid=panel]') is None, msg='Esc did not close during a drag')
+    a = ActionBuilder(d)
+    a.pointer_action.pointer_up()
+    a.perform()
+    time.sleep(0.4)
+    assert q(d, '[data-testid=icon]') is None, 'icon shown by the end of a drag'
+
+
+def drag_stays_put(d):
+    d.get(f'{PAGES}/basic.html')
+    open_settled(d, 'pl')
+    at = drag_by(d, bar_point(d), 260, 180)[:2]
+    q(d, '[data-testid=engine]').click()
+    wait(d, lambda: q(d, '.menu [data-engine=bing]')).click()
+    wait(d, lambda: q(d, '[data-testid=engine]') and q(d, '[data-testid=engine]').text.startswith('Bing'), msg='no switch to Bing')
+    assert near(box(d)[:2], at), f'engine change moved it: {at} -> {box(d)[:2]}'
+    for code in ('cs', 'auto'):
+        Select(q(d, '[data-testid=from]')).select_by_value(code)
+        wait_result(d)
+        assert near(box(d)[:2], at), f'source {code} moved it: {at} -> {box(d)[:2]}'
+    q(d, '[data-testid=swap]').click()
+    wait(d, lambda: Select(q(d, '[data-testid=to]')).first_selected_option.get_attribute('value') == 'pl', msg='no swap')
+    wait_result(d)
+    assert near(box(d)[:2], at), f'swap moved it: {at} -> {box(d)[:2]}'
+
+
+def drag_clamped(d):
+    d.get(f'{PAGES}/basic.html')
+    open_settled(d, 'pl')
+    vw, vh = d.execute_script('return [innerWidth, innerHeight]')
+    press_drag(d, bar_point(d), (vw - 2, vh - 2))
+    b = box(d)
+    assert near(b[2:], (vw - 8, vh - 8)), f'bottom right: {b} in {vw}x{vh}'
+    press_drag(d, foot_point(d), (1, 1))
+    assert near(box(d)[:2], (8, 8)), f'top left: {box(d)}'
+    press_drag(d, bar_point(d), (vw - 2, vh - 2))
+    size = d.get_window_size()
+    try:
+        d.set_window_size(size['width'] - 300, size['height'] - 200)
+        wait(d, lambda: d.execute_script('return innerWidth') < vw, msg='window not resized')
+        vw, vh = d.execute_script('return [innerWidth, innerHeight]')
+        wait(d, lambda: near(box(d)[2:], (vw - 8, vh - 8)), 3, 'left outside after a window resize')
+    finally:
+        d.set_window_size(size['width'], size['height'])
+
+
+def drag_reset_on_new_selection(d):
+    d.get(f'{PAGES}/basic.html')
+    open_settled(d, 'pl')
+    home = box(d)[:2]
+    drag_by(d, bar_point(d), 300, 250)
+    ActionChains(d).send_keys(Keys.ESCAPE).perform()
+    wait(d, lambda: q(d, '[data-testid=panel]') is None, msg='Esc did not close')
+    open_settled(d, 'pl')
+    assert near(box(d)[:2], home), f'not next to the text again: {home} -> {box(d)[:2]}'
+
+
+def drag_not_from_controls(d):
+    d.get(f'{PAGES}/basic.html')
+    open_settled(d, 'pl')
+    drag_by(d, bar_point(d), 100, 100)  # dragging works at all
+    at = box(d)[:2]
+    for sel in ('[data-testid=swap]', '[data-testid=copy]', '[data-testid=engine]', '[data-testid=from]'):
+        r = rect(d, q(d, sel))
+        p = ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
+        press_drag(d, p, (p[0] + 60, p[1] + 90))
+        assert q(d, '[data-testid=panel]') and near(box(d)[:2], at), f'dragged from {sel}'
 
 
 def listen(d):
