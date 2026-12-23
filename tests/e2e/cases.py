@@ -15,7 +15,7 @@ OUT = '/app/.output/e2e'
 ALL = ['loads', 'translate_paragraph', 'change_source', 'switch_engine', 'swap', 'word_dictionary', 'copy',
        'close_paths', 'input_ignored', 'hostile_page', 'covering_page', 'listen',
        'drag_moves', 'drag_stays_put', 'drag_clamped', 'drag_reset_on_new_selection', 'drag_not_from_controls',
-       'press_does_not_block_next_icon', 'cancelled_press_does_not_block_next_icon', 'command_reopens_moved', 'command_during_drag', 'drag_keeps_field_focus',
+       'press_does_not_block_next_icon', 'cancelled_press_does_not_block_next_icon', 'command_reopens_moved', 'command_during_drag', 'drag_keeps_field_focus', 'drag_when_page_stops_mousedown',
        'options_render', 'options_engine_test', 'options_deepl_consent', 'deepl_first_without_consent', 'options_target', 'options_excluded', 'options_shortcut_mode', 'options_light_theme']
 BLOCKED = ['fallback_when_google_blocked']
 OPTIONS = 'moz-extension://0b0b0b0b-0000-4000-8000-000000000001/options.html'
@@ -434,7 +434,8 @@ def command_during_drag(d):
         a.pointer_action.pointer_up()
         a.perform()
         time.sleep(0.4)
-        assert next_to(d, 'word') and d.execute_script('return getSelection().toString()') == 'house'
+        got = d.execute_script('return getSelection().toString()')
+        assert next_to(d, 'word') and got == 'house', f'after the release: selection {got!r}, box {box(d)}'
 
 
 def drag_keeps_field_focus(d):
@@ -447,6 +448,18 @@ def drag_keeps_field_focus(d):
             drag_by(d, point(d), 100, 100)
             got = d.execute_script("const a=document.activeElement;return [a.id, a.selectionStart, a.selectionEnd]")
             assert got == ['field', 0, 5], f'after a drag from {point.__name__}: {got}'
+
+
+def drag_when_page_stops_mousedown(d):
+    """No mousedown reaches the bubble, so its preventDefault never runs."""
+    d.get(f'{PAGES}/stops_mousedown.html')
+    open_settled(d, 'pl')
+    sel = d.execute_script('return getSelection().toString()')
+    assert sel.strip(), 'nothing selected'
+    for point in (bar_point, foot_point):
+        drag_by(d, point(d), 100, 100)
+        got = d.execute_script('return getSelection().toString()')
+        assert got == sel, f'after a drag from {point.__name__}: {got!r}'
 
 
 def listen(d):

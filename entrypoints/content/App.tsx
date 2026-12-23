@@ -54,7 +54,7 @@ const I = {
 };
 
 const onControl = (e: Event) => !!(e.target as Element).closest('select,button,a,.menu');
-// the mousedown default would collapse the page selection and take the focus from a page field
+// the mousedown default would take the focus from a page field, and with it the text selected there; user-select:none does not prevent that
 const keepSelection = (e: Event) => { if (!onControl(e)) e.preventDefault(); };
 
 export function App({ s, a }: { s: ViewState; a: Actions }) {
