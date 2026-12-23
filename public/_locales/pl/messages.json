@@ -244,6 +244,14 @@
   "optExcluded": {
     "message": "Wyłączone na tych stronach (po jednej w wierszu)"
   },
+  "optNoSites": {
+    "message": "Bez skutku, bo to nie są nazwy stron: $P1$. Wpisz je tak: example.com.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
   "optSaved": {
     "message": "Zapisano"
   },

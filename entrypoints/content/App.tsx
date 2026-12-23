@@ -23,9 +23,14 @@ export interface PanelState {
   enginesEnabled: readonly EngineId[];
 }
 
+/** In viewport px. */
+export interface Box { left: number; top: number; right: number; bottom: number }
+
 export interface ViewState {
   theme: 'dark' | 'light';
   icon?: { x: number; y: number };
+  /** Where we have put what is shown, by our own numbers: a page can hold our nodes and restyle them (meant() in index.tsx). */
+  at: Box[];
   anchor?: Picked['rect'];
   panel?: PanelState;
   speaking: boolean;
@@ -35,6 +40,10 @@ export interface ViewState {
 }
 
 export interface Actions {
+  /** The user pressed this control where we show it. Every handler asks first. */
+  meant(e: MouseEvent): boolean;
+  /** Puts the focus on a control of ours where the user has just been. */
+  focus(el: HTMLElement): void;
   openFromIcon(): void;
   setFrom(code: string): void;
   setTo(code: string): void;
@@ -58,6 +67,10 @@ const I = {
   close: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>,
 };
 
+// The limits of bubble.css, in our px: a page that restyles the bubble does not enlarge where a click counts.
+const MAX_W = 400, MAX_H = 380, MAX_MENU_W = 260, MAX_ENTRY_H = 40;
+
+const press = (a: Actions, f: () => void) => (e: MouseEvent) => { if (a.meant(e)) f(); };
 const onControl = (e: Event) => !!(e.target as Element).closest('select,button,.menu');
 // the mousedown default would take the focus from a page field, and with it the text selected there; user-select:none does not prevent that
 const keepSelection = (e: Event) => { if (!onControl(e)) e.preventDefault(); };
@@ -71,7 +84,7 @@ export function App({ s, a }: { s: ViewState; a: Actions }) {
           style={{ left: `${s.icon.x}px`, top: `${s.icon.y}px` }}
           // mousedown default would collapse the page selection before click fires
           onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}
-          onClick={a.openFromIcon}
+          onClick={press(a, a.openFromIcon)}
         >{I.logo}</button>
       )}
       {/* keyed by the anchor object, new in every open(): a reopened bubble forgets where it was dropped and ends a drag in progress */}
@@ -97,8 +110,8 @@ function Ask({ a }: { a: Actions }) {
     <div class="ask" data-testid="ask">
       <p ref={text} tabIndex={-1} data-testid="ask-text">{t('uiAsk')}</p>
       <div>
-        <button class="main" data-testid="ask-open" onClick={(e) => { if (e.isTrusted) a.ask(); }}>{t('uiAskOpen')}</button>
-        <button data-testid="not-now" onClick={a.close}>{t('uiNotNow')}</button>
+        <button class="main" data-testid="ask-open" onClick={press(a, a.ask)}>{t('uiAskOpen')}</button>
+        <button data-testid="not-now" onClick={press(a, a.close)}>{t('uiNotNow')}</button>
       </div>
     </div>
   );
@@ -107,6 +120,7 @@ function Ask({ a }: { a: Actions }) {
 function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picked['rect']; a: Actions }) {
   const ref = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const chip = useRef<HTMLButtonElement>(null);
   // both in viewport px, not in ours (frame())
   const at = useRef({ left: 0, top: 0 });
   const moved = useRef<{ left: number; top: number }>();  // where the user dropped the bubble
@@ -125,30 +139,33 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
     const f = frame((el.getRootNode() as ShadowRoot).host);
     el.style.maxWidth = `${(f.vw - 16) / f.k}px`;  // 100vw has the page's scrollbar in it
     const m = moved.current;
-    const w = el.offsetWidth * f.k, h = el.offsetHeight * f.k;
+    const w = Math.min(el.offsetWidth, MAX_W) * f.k, h = Math.min(el.offsetHeight, MAX_H) * f.k;
     const p = at.current = m ? clampBox(m.left, m.top, w, h, f.vw, f.vh) : place(anchor, w, h, f.vw, f.vh);
     el.style.left = `${(p.left - f.x) / f.k}px`;
     el.style.top = `${(p.top - f.y) / f.k}px`;
     const list = menuRef.current;
+    s.at = [{ left: p.left, top: p.top, right: p.left + w, bottom: p.top + h }];
     if (!list) return;
     // above the engine button, under it where the window ends, over it in a window too low for both
-    const foot = list.offsetParent as HTMLElement, mh = list.offsetHeight * f.k, end = p.top + h;
+    const foot = list.offsetParent as HTMLElement, mh = Math.min(list.offsetHeight, ENGINE_IDS.length * MAX_ENTRY_H) * f.k, end = p.top + h;
     const up = end - 39 * f.k - mh;
     const top = clampBox(0, up >= 8 ? up : end - 5 * f.k, 0, mh, f.vw, f.vh).top;
     list.style.top = `${(top - p.top) / f.k - el.clientTop - foot.offsetTop - foot.clientTop}px`;
+    const left = p.left + 8 * f.k;
+    s.at.push({ left, top, right: left + Math.min(list.offsetWidth, MAX_MENU_W) * f.k, bottom: top + mh });
   };
   useLayoutEffect(put);
   useEffect(() => { addEventListener('resize', put); return () => removeEventListener('resize', put); }, []);
 
   const drag = (e: TargetedPointerEvent<HTMLDivElement>) => {
     const el = ref.current;
-    if (!el || e.button !== 0 || !e.isPrimary || onControl(e)) return;
+    if (!el || !e.isTrusted || e.button !== 0 || !e.isPrimary || onControl(e)) return;
     const zone = e.currentTarget;
     const dx = e.clientX - at.current.left, dy = e.clientY - at.current.top;
     zone.setPointerCapture(e.pointerId);
     zone.classList.add('dragging');
     zone.onpointermove = (ev) => {
-      if (ev.pointerId !== e.pointerId) return;
+      if (!ev.isTrusted || ev.pointerId !== e.pointerId) return;
       if (!zone.hasPointerCapture(e.pointerId)) return end();  // taken out of the page and put back meanwhile (putBack in index.tsx)
       moved.current = { left: ev.clientX - dx, top: ev.clientY - dy };
       put();
@@ -180,12 +197,12 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
     >
       <div class="bar" onPointerDown={drag} onMouseDown={keepSelection}>
         <span class="grip" aria-hidden="true">{I.grip}</span>
-        <select class="from" aria-label={t('uiSource')} title={t('uiSource')} data-testid="from" value={p.from} onChange={(e) => a.setFrom(e.currentTarget.value)}>
+        <select class="from" aria-label={t('uiSource')} title={t('uiSource')} data-testid="from" value={p.from} onChange={(e) => { if (e.isTrusted) a.setFrom(e.currentTarget.value); }}>
           <option value="auto">{detected ? t('uiDetected', s.langName(detected)) : t('uiAutoDetect')}</option>
           {s.langs.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
         </select>
-        <button class="btn" title={t('uiSwap')} aria-label={t('uiSwap')} data-testid="swap" disabled={!effFrom || p.loading} onClick={a.swap}>{I.swap}</button>
-        <select aria-label={t('uiTarget')} title={t('uiTarget')} data-testid="to" value={effTo} onChange={(e) => a.setTo(e.currentTarget.value)}>
+        <button class="btn" title={t('uiSwap')} aria-label={t('uiSwap')} data-testid="swap" disabled={!effFrom || p.loading} onClick={press(a, a.swap)}>{I.swap}</button>
+        <select aria-label={t('uiTarget')} title={t('uiTarget')} data-testid="to" value={effTo} onChange={(e) => { if (e.isTrusted) a.setTo(e.currentTarget.value); }}>
           {s.langs.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
         </select>
       </div>
@@ -202,7 +219,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
               </div>
             )}
             {effFrom === r.to && <div class="note" data-testid="same">{t('uiSame')}</div>}
-            {blocked && <div class="note" data-testid="blocked">{ENGINE_LABEL[blocked.engine]}: {errText('needs_permission')} <button class="link" onClick={a.settings}>{t('uiSettings')}</button></div>}
+            {blocked && <div class="note" data-testid="blocked">{ENGINE_LABEL[blocked.engine]}: {errText('needs_permission')} <button class="link" onClick={press(a, a.settings)}>{t('uiSettings')}</button></div>}
           </>
         )}
         {!p.loading && r && !r.ok && (
@@ -211,8 +228,8 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
             <ul class="attempts">
               {r.attempts.filter((x) => x.error && (x.error !== 'not_configured' || r.attempts.length === 1)).map((x) => <li key={x.engine}>{ENGINE_LABEL[x.engine]}: {errText(x.error!)}</li>)}
             </ul>
-            <button class="link" onClick={() => a.useEngine(undefined)}>{t('uiRetry')}</button>
-            {(blocked || (r.attempts.length === 1 && r.attempts[0]!.error === 'not_configured')) && <> <button class="link" onClick={a.settings}>{t('uiSettings')}</button></>}
+            <button class="link" onClick={press(a, () => a.useEngine(undefined))}>{t('uiRetry')}</button>
+            {(blocked || (r.attempts.length === 1 && r.attempts[0]!.error === 'not_configured')) && <> <button class="link" onClick={press(a, a.settings)}>{t('uiSettings')}</button></>}
           </div>
         )}
         </>}
@@ -220,23 +237,23 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
 
       <div class="foot" onPointerDown={drag} onMouseDown={keepSelection}>
         {r?.ok && (
-          <button class="chip" data-testid="engine" title={t('uiEngine', ENGINE_LABEL[r.engine])} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+          <button class="chip" ref={chip} data-testid="engine" title={t('uiEngine', ENGINE_LABEL[r.engine])} aria-haspopup="menu" aria-expanded={menu} onClick={press(a, () => setMenu(!menu))}>
             {ENGINE_LABEL[r.engine]} <span aria-hidden="true">▾</span>
           </button>
         )}
         {menu && r?.ok && (
           <div class="menu" role="menu" ref={menuRef}>
             {ENGINE_IDS.filter((id) => p.enginesEnabled.includes(id)).map((id) => (
-              <button role="menuitem" key={id} data-engine={id} aria-current={id === r.engine} onClick={() => { setMenu(false); a.useEngine(id); }}>{ENGINE_LABEL[id]}</button>
+              <button role="menuitem" key={id} data-engine={id} aria-current={id === r.engine} onClick={press(a, () => { a.focus(chip.current!); setMenu(false); a.useEngine(id); })}>{ENGINE_LABEL[id]}</button>
             ))}
           </div>
         )}
         <span class="spacer" />
         {copied && <span class="toast" role="status">{t('uiCopied')}</span>}
-        <button class={`btn${s.speaking ? ' on' : ''}`} title={s.speaking ? t('uiStop') : t('uiListen')} aria-label={s.speaking ? t('uiStop') : t('uiListen')} data-testid="listen" disabled={!r?.ok} onClick={a.listen}>{s.speaking ? I.stop : I.speak}</button>
-        <button class="btn" title={t('uiCopy')} aria-label={t('uiCopy')} data-testid="copy" disabled={!r?.ok} onClick={async () => setCopied(await a.copy())}>{I.copy}</button>
-        <button class="btn" title={t('uiSettings')} aria-label={t('uiSettings')} onClick={a.settings}>{I.gear}</button>
-        <button class="btn" title={t('uiClose')} aria-label={t('uiClose')} data-testid="close" onClick={a.close}>{I.close}</button>
+        <button class={`btn${s.speaking ? ' on' : ''}`} title={s.speaking ? t('uiStop') : t('uiListen')} aria-label={s.speaking ? t('uiStop') : t('uiListen')} data-testid="listen" disabled={!r?.ok} onClick={press(a, a.listen)}>{s.speaking ? I.stop : I.speak}</button>
+        <button class="btn" title={t('uiCopy')} aria-label={t('uiCopy')} data-testid="copy" disabled={!r?.ok} onClick={press(a, async () => setCopied(await a.copy()))}>{I.copy}</button>
+        <button class="btn" title={t('uiSettings')} aria-label={t('uiSettings')} data-testid="settings" onClick={press(a, a.settings)}>{I.gear}</button>
+        <button class="btn" title={t('uiClose')} aria-label={t('uiClose')} data-testid="close" onClick={press(a, a.close)}>{I.close}</button>
       </div>
     </div>
   );

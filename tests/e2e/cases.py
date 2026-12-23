@@ -207,7 +207,8 @@ def covering_page(d):
     print(f'   host {host}')
     d.save_screenshot(f'{OUT}/covering-icon.png')
     bad = {'icon': covered(d, icon)}
-    d.execute_script('arguments[0].click()', icon)  # a covered icon takes no real click, and the panel is checked too
+    assert not bad['icon'], f'covered by {bad}, host {host}'  # it would take no click either
+    icon.click()
     wait_result(d)
     time.sleep(0.3)
     d.save_screenshot(f'{OUT}/covering-panel.png')
@@ -408,7 +409,8 @@ def command_page(d, path):
             d.switch_to.window(ext)
             d.execute_script("""
                 const b = window.wrappedJSObject?.browser ?? browser;
-                setTimeout(async () => { for (const t of await b.tabs.query({})) b.tabs.sendMessage(t.id, { type: 'command', name: 'translate-selection' }).catch(() => {}); }, arguments[0]);""", delay)
+                const say = (tab, frameId) => b.tabs.sendMessage(tab, { type: 'command', name: 'translate-selection' }, { frameId }).then((f) => { if (f && !frameId) say(tab, f); }, () => {});
+                setTimeout(async () => { for (const t of await b.tabs.query({})) say(t.id, 0); }, arguments[0]);""", delay)
             d.switch_to.window(page)
         yield send
 
@@ -506,17 +508,41 @@ def page_drag_after_cut_drag(d):
         assert got == [False], f"the page's own drag: {'none started' if not got else 'stopped by the bubble'}"
 
 
+def click_twice(d, first, second, gap):
+    """Real clicks at two points, `gap` ms from one to the other also when the page is busy. Through the window of the browser:
+    WebDriver would wait for the page before the second."""
+    with d.context(d.CONTEXT_CHROME):
+        d.execute_script("""
+            const [first, second, gap] = arguments, b = gBrowser.selectedBrowser.getBoundingClientRect();
+            const click = ([x, y]) => { for (const t of ['mousemove', 'mousedown', 'mouseup']) window.synthesizeMouseEvent(t, b.left + x, b.top + y, t === 'mousemove' ? {} : { button: 0, clickCount: 1 }); };
+            click(first); setTimeout(click, gap, second);""", first, second, gap)
+
+
 def engine_menu_at_once(d):
-    """The click arrives in the same task that paints the answer: the menu must stay open."""
+    """A real click that waits behind the task that paints the answer: the menu must stay open. The page keeps that task busy
+    for 0.6 s from the moment the button is there, and the click is sent meanwhile."""
     d.get(f'{PAGES}/basic.html')
+    open_panel(d, 'pl')
+    time.sleep(0.3)
+    chip = rect(d, q(d, '[data-testid=engine]'))
+    close_bubble(d)
     select_paragraph(d, 'pl')
-    icon = wait(d, lambda: q(d, '[data-testid=icon]'), msg='icon did not appear')
+    icon = rect(d, wait(d, lambda: q(d, '[data-testid=icon]'), msg='icon did not appear'))
     d.execute_script("""
         const root = document.querySelector('burbuja-ui').shadowRoot;
-        new MutationObserver((_, o) => { const b = root.querySelector('[data-testid=engine]'); if (b) { o.disconnect(); b.click(); } }).observe(root, { childList: true, subtree: true });""")
-    icon.click()
+        new MutationObserver((_, o) => {
+          if (!root.querySelector('[data-testid=engine]')) return;
+          o.disconnect();
+          for (const end = performance.now() + 600; performance.now() < end;);
+          window.busyUntil = performance.now();
+        }).observe(root, { childList: true, subtree: true });
+        addEventListener('mousedown', (e) => { window.pressed = e.timeStamp; }, true);""")
+    middle = lambda r: [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2]
+    click_twice(d, middle(icon), middle(chip), 200)  # answered from the cache: the button is there within some ms
     wait_result(d)
     time.sleep(0.3)
+    pressed, busy = d.execute_script('return [window.pressed, window.busyUntil]')
+    assert pressed < busy, f'the click came {pressed - busy:.0f} ms after the task: nothing tested'
     assert q(d, '.menu [data-engine=bing]'), 'the menu closed itself'
 
 
@@ -1296,7 +1322,12 @@ def layer_page_around(d):
             Select(q(d, f'[data-testid={name}]')).select_by_value(value)
             wait_result(d)
             assert Select(q(d, f'[data-testid={name}]')).first_selected_option.get_attribute('value') == value
-        d.execute_script('arguments[0].focus()', q(d, '[data-testid=copy]'))
+        for _ in range(12):  # with Tab: a key counts only on a control that the user has gone to
+            ActionChains(d).send_keys(Keys.TAB).perform()
+            if d.execute_script("return document.querySelector('burbuja-ui').shadowRoot.activeElement?.dataset.testid") == 'copy':
+                break
+        else:
+            raise AssertionError(f'{what}: Tab does not reach Copy')
         wait(d, lambda: q(d, '.toast') is None, 3, 'toast stays')
         for key in (Keys.ENTER, ' '):
             ActionChains(d).send_keys(key).perform()
@@ -1968,6 +1999,7 @@ def options_typing_then_other_tab(d):
         try:
             opt(d, '#excl').send_keys('mine.example')
             d.switch_to.window(b)
+            time.sleep(0.2)  # nobody is faster; two tabs changed within 50 ms can overwrite each other (src/settings.ts)
             set_select(d, '#target', 'fr')
             d.switch_to.window(a)
             assert value(d, '#excl') == 'mine.example', f'typed text gone: {value(d, "#excl")!r}'

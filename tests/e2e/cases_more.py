@@ -2,7 +2,9 @@
 tests/e2e_chrome/cases.py setup() replaces it."""
 import contextlib
 import json
+import struct
 import time
+import zlib
 import tests.e2e.cases as base
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.actions.action_builder import ActionBuilder
@@ -19,7 +21,8 @@ TEXTS = ('Dzień dobry', 'jak się masz', 'Buenos días', 'Dobranoc', 'Dziękuj�
 FIREFOX_ONLY = ['shortcut_key_zen', 'copied_text']
 ALL = ['nothing_on_disk', 'excluded_everywhere', 'frames', 'not_html', 'settings_obeyed', 'target_in_bubble', 'second_language', 'already_in_target', 'late_answer', 'retry_then_second_google',
        'google_hangs_icon_goes', 'switched_off_not_asked', 'icon_follows', 'made_up_events', 'gear', 'theme_system', 'bubble_at_the_edges',
-       'number_held', 'number_left_at_once', 'clicks_left_at_once', 'save_refused', 'key_saved_while_refused', 'save_too_long', *FIREFOX_ONLY]
+       'number_held', 'number_left_at_once', 'clicks_left_at_once', 'save_refused', 'key_saved_while_refused', 'save_too_long',
+       'one_frame', 'excluded_formats', 'excluded_list_of_before', 'div_modal', 'listen_ends', 'close_cancels', 'two_tests', 'by_keyboard', 'focus_kept_without_scroll', 'color_schemes', *FIREFOX_ONLY]
 
 
 # --- done otherwise in Chrome
@@ -65,6 +68,18 @@ def own_errors(d):
 
 
 log_at = 0
+
+
+def shortcut(d, bar=False):
+    """The real keys. WebDriver has to press them in the browser's window (shortcut_key_zen), which leaves the focus of the page as it is.
+    bar: the focus is out of the page, as in the address bar."""
+    with d.context(d.CONTEXT_CHROME):
+        if bar:
+            d.execute_script('Services.focus.clearFocus(window)')
+        ActionChains(d).key_down(Keys.ALT).key_down(Keys.SHIFT).send_keys('t').key_up(Keys.SHIFT).key_up(Keys.ALT).perform()
+
+
+ADDRESS_BAR = (False, True)  # what `bar` can be
 
 
 # --- helpers
@@ -188,12 +203,15 @@ def excluded_everywhere(d):
         frames_page(d)
         for f in ('blank', 'srcdoc'):
             select_in_frame(d, f)
+            time.sleep(0.3)
+            send()  # to the frame: the user has just been there
+        time.sleep(0.4)
+        ours = [f for f in ('blank', 'srcdoc') if d.execute_script("return !!document.getElementById(arguments[0]).contentDocument.querySelector('burbuja-ui')", f)]
+        assert not ours, f'the add-on is active on an excluded site, in {ours}'
         select_paragraph(d, 'pl')
         time.sleep(0.4)
         send()
         time.sleep(0.6)
-        ours = [f for f in ('blank', 'srcdoc') if d.execute_script("return !!document.getElementById(arguments[0]).contentDocument.querySelector('burbuja-ui')", f)]
-        assert not ours, f'the add-on is active on an excluded site, in {ours}'
         assert base.root(d) is None, 'the shortcut opens the bubble on an excluded site'
 
 
@@ -546,6 +564,303 @@ def save_too_long(d):
         assert not alert(d), alert(d)
     finally:
         ext_eval(d, 'await browser.storage.sync.set({ settings: {} })')
+
+
+# --- one frame, the one the user is in
+
+FRAME_IN_ROOT = """
+    const h = document.createElement('div'), f = window.inRoot = document.createElement('iframe');
+    h.style.cssText = 'position:absolute;left:510px;top:250px'; f.src = 'basic.html'; f.style.cssText = 'left:0;top:0;width:500px;height:240px;box-sizing:border-box;border:1px solid #888';
+    document.body.append(h); h.attachShadow({ mode: arguments[0] }).append(f);"""
+
+
+def panels(d):
+    """Where a bubble is open."""
+    return d.execute_script("""
+        const has = (doc) => !!doc?.querySelector('burbuja-ui')?.shadowRoot.querySelector('[data-testid=panel]');
+        return [...(has(document) ? ['page'] : []), ...['plain', 'blank', 'srcdoc'].filter((i) => has(document.getElementById(i).contentDocument)), ...(has(window.inRoot?.contentDocument) ? ['root'] : [])];""")
+
+
+def one_frame(d):
+    """The shortcut with something selected in several frames: only the frame the user is in translates. An old selection in
+    another one, of a mail for example, is never sent."""
+    def tool(d, selects=False):
+        """A button of the page: a press on it leaves the focus in the frame. selects: and it selects a text of the page."""
+        d.execute_script("""const b = document.createElement('button'); b.textContent = 'Bold'; b.style.cssText = 'position:absolute;left:600px;top:600px;width:80px;height:30px';
+            b.onmousedown = (e) => e.preventDefault(); if (arguments[0]) b.onclick = () => getSelection().selectAllChildren(document.getElementById('pl')); document.body.append(b);""", selects)
+        click_at(d, 640, 615)
+    root = lambda d: click_at(d, 610, 305, 3)
+    page, plain, blank = (lambda d: select_paragraph(d, 'pl')), (lambda d: select_in_frame(d, 'plain')), (lambda d: select_in_frame(d, 'blank'))
+    with base.options_and_page(d, 'frames.html'):
+        for what, steps, want in (
+                ('old in two frames, new in the page', (plain, blank, page), 'page'), ('old in the page, new in a frame', (page, plain), 'plain'),
+                ('old in one frame, new in another', (plain, blank), 'blank'), ('in a frame, then a tool of the page', (plain, tool), 'plain'),
+                ('in a frame, then a tool of the page selects there', (plain, lambda d: tool(d, True)), 'page'),
+                ('old in the page, new in a frame in an open root', (page, 'open', root), 'root'), ('the same in a closed root', (page, 'closed', root), 'root'),
+                ('old in a frame in a closed root, new in the page', ('closed', root, page), 'page')):
+            for bar in ADDRESS_BAR:
+                frames_page(d)
+                for step in steps:
+                    if isinstance(step, str):
+                        d.execute_script(FRAME_IN_ROOT, step)
+                        wait(d, lambda: d.execute_script("return window.inRoot.contentDocument?.documentElement?.dataset.burbuja === 'loaded'"), 5, 'no content script in the frame in the root')
+                    else:
+                        step(d)
+                        time.sleep(0.15)
+                shortcut(d, bar)
+                time.sleep(0.6)
+                assert panels(d) == [want], f'{what}{", focus in the address bar" if bar else ""}: bubbles in {panels(d)}, expected {want}'
+
+
+# --- the page around
+
+def div_modal(d):
+    """A dialog of the page that is no dialog for the browser, closed by the page with a press outside of it. Not by a press on our
+    icon or in our bubble. And the page hears nothing of a pointer that only moves over them."""
+    d.get(f'{PAGES}/basic.html')
+    d.execute_script("""
+        const m = document.createElement('div'); m.id = 'm'; m.style.cssText = 'position:fixed;left:100px;top:300px;width:400px;height:120px;background:#eee;z-index:50';
+        m.innerHTML = '<p id="mt">Dzień dobry, jak się masz dzisiaj?</p>'; document.body.append(m);
+        window.closed_ = []; window.moves = [];
+        for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'focusin', 'touchstart'])
+          document.addEventListener(t, (e) => { if (!m.contains(e.target)) window.closed_.push(t); });
+        for (const t of ['pointermove', 'pointerover', 'pointerout', 'mousemove', 'mouseover', 'mouseout'])
+          document.addEventListener(t, (e) => { if (e.target.localName === 'burbuja-ui') window.moves.push(t); }, true);""")
+    heard = lambda: d.execute_script('return [window.closed_.splice(0), window.moves.splice(0)]')
+    open_panel(d, 'mt')
+    assert (h := heard()) == [[], []], f'the page hears of the icon: {h}'
+    for sel in ('[data-testid=copy]', '[data-testid=out]', '[data-testid=engine]', '.menu [data-engine=google]'):
+        base.click_middle(d, sel)
+        time.sleep(0.15)
+        assert (h := heard()) == [[], []], f'the page hears of the press on {sel}: {h}'
+    p = base.bar_point(d)
+    base.press_drag(d, p, (p[0] + 60, p[1] + 40))
+    assert not (h := heard())[0], f'the page hears of a drag of the bubble: {h}'
+    click_at(d, 900, 700)
+    wait(d, lambda: q(d, '[data-testid=panel]') is None, 2, 'a click on the page does not close the bubble')
+    assert 'click' in heard()[0], 'the page does not hear of a click of its own'
+
+
+# --- requests that nobody waits for any more
+
+class Canned(dict):
+    """The recorded replies, a long translation of any other text, and the same sound for any words."""
+
+    def get(self, k, default=None):
+        if k in self:
+            return self[k]
+        if 'translate-pa' in k:
+            return {'status': 200, 'type': 'application/json', 'text': json.dumps({'translation': 'Uno, dos y tres. ' * 60, 'sourceLanguage': 'pl'})}
+        if 'translate_tts' in k:
+            return next(v for r, v in self.items() if 'translate_tts' in r)
+        return default
+
+
+@contextlib.contextmanager
+def canned():
+    db = MOCK.db
+    MOCK.db = Canned(db)
+    try:
+        yield
+    finally:
+        MOCK.db = db
+        MOCK.well()
+
+
+def own_text(d, el_id, text):
+    d.execute_script('document.getElementById(arguments[0]).textContent = arguments[1]', el_id, text)
+
+
+def listen_ends(d):
+    """Listen loads a long text in pieces: none is asked for after the bubble is closed, or after Stop. Listening again starts anew."""
+    voice = lambda: sum('translate_tts' in x for x in MOCK.seen)
+    with canned():
+        for how in ('close', 'listen'):
+            d.get(f'{PAGES}/more.html')
+            own_text(d, 'late', f'Jeden, dwa, trzy: {how}.')
+            ask(d, 'late')
+            wait_result(d)
+            MOCK.seen.clear()
+            MOCK.late[:] = [0.3] * 20
+            q(d, '[data-testid=listen]').click()
+            wait(d, lambda: voice() == 2, 3, 'listen asks for nothing')
+            q(d, f'[data-testid={how}]').click()
+            n = voice()
+            time.sleep(1.2)
+            assert voice() <= n + 1, f'{how}: {n} pieces asked for by then, {voice()} a second later'
+            MOCK.well()
+            if how == 'listen':
+                q(d, '[data-testid=listen]').click()
+                wait(d, lambda: voice() > n + 3, 5, 'no second listen')
+
+
+def close_cancels(d):
+    """Closing the bubble gives the request up that is under way."""
+    with canned():
+        for end in ('Esc', 'close'):
+            d.get(f'{PAGES}/more.html')
+            own_text(d, 'late', f'Zamknij: {end}.')
+            MOCK.late[:] = [0.8]
+            ask(d, 'late')
+            wait(d, lambda: not MOCK.late, 2, 'no request')
+            base.close_bubble(d) if end == 'Esc' else q(d, '[data-testid=close]').click()
+            time.sleep(1)
+            assert MOCK.gone, f'{end}: the add-on still waits for the answer'
+            MOCK.well()
+
+
+def two_tests(d):
+    """Two engines tested at the same time: each says how it went."""
+    with canned():
+        base.goto_options(d)
+        MOCK.late[:] = [0.8]
+        rows = d.find_elements(By.CSS_SELECTOR, '.engine')
+        test = lambda r: r.find_element(By.XPATH, './/button[last()]').click()
+        test(rows[0])
+        wait(d, lambda: not MOCK.late, 2, 'no request')
+        test(rows[2])
+        got = wait(d, lambda: (x := [r.get_attribute('class') + ': ' + r.text for r in d.find_elements(By.CSS_SELECTOR, '.engine .result')]) and len(x) == 2 and x, 5, 'no two results')
+        assert all(x.startswith('result ok') for x in got), got
+
+
+# --- the list of excluded sites
+
+def bad_sites(d):
+    e = d.find_elements(By.ID, 'excl-bad')
+    return e[0].text if e else ''
+
+
+def excluded_formats(d):
+    """However a site is written, it is excluded, the field shows what was understood, and a line that is no site is named."""
+    base.goto_options(d)
+    try:
+        for typed, shown in ((f'{PAGES}/basic.html?a=1#b', '127.0.0.1'), ('127.0.0.1:8765', '127.0.0.1'), ('127.0.0.1/', '127.0.0.1'), ('*.example.com:80/*', 'example.com'),
+                             ('https://München.example/a\nmünchen.example', 'xn--mnchen-3ya.example')):
+            base.set_excluded(d, typed.replace('\n', Keys.ENTER))
+            wait(d, lambda: value(d, '#excl') == shown, 2, f'{typed!r} is not shown as {shown!r}')
+            assert not bad_sites(d), f'{typed!r}: {bad_sites(d)}'
+        base.set_excluded(d, Keys.ENTER.join(('127.0.0.1:8765', 'two words', 'me@example.com')))
+        time.sleep(0.3)
+        assert value(d, '#excl') == '127.0.0.1\ntwo words\nme@example.com', value(d, '#excl')
+        assert 'two words' in bad_sites(d) and 'me@example.com' in bad_sites(d) and '127.0.0.1' not in bad_sites(d), bad_sites(d)
+        d.save_screenshot(f'{base.OUT}/excluded-bad.png')
+        d.get(f'{PAGES}/basic.html')
+        select_paragraph(d, 'pl')
+        no_icon(d, 'the icon on a site excluded with its port')
+    finally:
+        base.goto_options(d)
+        base.set_storage(d, 'sync', {'settings': {}})
+        time.sleep(0.2)
+
+
+def excluded_list_of_before(d):
+    """A list stored by an older version, which took only a bare host for a site and said nothing."""
+    with settings(d, excludedHosts=[f'{PAGES}/basic.html', 'two words']):
+        d.get(f'{PAGES}/basic.html')
+        select_paragraph(d, 'pl')
+        no_icon(d, 'the icon on a site that an older version has stored as an address')
+        base.goto_options(d)
+        assert value(d, '#excl') == '127.0.0.1\ntwo words' and 'two words' in bad_sites(d), (value(d, '#excl'), bad_sites(d))
+
+
+# --- keyboard, focus, colours
+
+def focus_at(d):
+    return d.execute_script("""
+        const inner = document.querySelector('burbuja-ui')?.shadowRoot?.activeElement;
+        return inner ? inner.dataset.testid ?? inner.dataset.engine ?? inner.localName : document.activeElement?.id || document.activeElement?.localName;""")
+
+
+def tab_to(d, where, most=15):
+    way = []
+    for _ in range(most):
+        ActionChains(d).send_keys(Keys.TAB).perform()
+        way.append(focus_at(d))
+        if way[-1] == where:
+            return
+    raise AssertionError(f'Tab does not reach {where}: {way}')
+
+
+def by_keyboard(d):
+    """Icon and bubble with Tab, Enter and Space only. After an engine is chosen, the focus is on the engine button again, not nowhere."""
+    d.get(f'{PAGES}/basic.html')
+    select_paragraph(d, 'pl')
+    icon_at(d)
+    tab_to(d, 'icon', 4)
+    ActionChains(d).send_keys(Keys.ENTER).perform()
+    wait_result(d)
+    tab_to(d, 'engine')
+    ActionChains(d).send_keys(' ').perform()
+    wait(d, lambda: q(d, '.menu'), 2, 'Space does not open the menu')
+    tab_to(d, 'bing', 5)
+    ActionChains(d).send_keys(Keys.ENTER).perform()
+    wait(d, lambda: (e := q(d, '[data-testid=engine]')) and e.text.startswith('Bing'), msg='Enter in the menu chooses nothing')
+    assert focus_at(d) == 'engine', f'focus on {focus_at(d)} after the choice'
+    ActionChains(d).send_keys(Keys.ENTER).perform()
+    wait(d, lambda: q(d, '.menu'), 2, 'the button with the focus takes no key')
+
+
+def focus_kept_without_scroll(d):
+    """Our host moves while the focus is in the bubble: the focus comes back, and the page stays where the user has scrolled it. In a
+    page with a transform on <html> the bubble scrolls away with the text, and a focus of the ordinary kind scrolls back to it."""
+    with canned(), base.command_page(d, 'basic.html') as send:
+        d.execute_script("document.documentElement.style.transform = 'translate(0, 0)'")
+        open_panel(d, 'pl')
+        time.sleep(0.2)
+        base.click_middle(d, '[data-testid=copy]')
+        assert focus_at(d) == 'copy', f'focus on {focus_at(d)}'
+        d.execute_script("document.documentElement.append(document.createElement('div')); scrollTo(0, 900); getSelection().selectAllChildren(document.getElementById('bottom'))")
+        time.sleep(0.2)
+        at = d.execute_script('return scrollY')
+        assert at > 500, f'not scrolled: {at}'
+        send()
+        wait(d, lambda: base.hosts(d) == ['last in html'], 3, 'our host did not move')
+        time.sleep(0.2)
+        assert d.execute_script('return scrollY') == at, f'the page jumped from {at} to {d.execute_script("return scrollY")}'
+
+
+def pixels(d, x, y0, y1):
+    """The colours of a column of the window on screen (window px at a scale of 1). No image library in the container."""
+    data = d.get_screenshot_as_png()
+    w, h, depth, kind = struct.unpack('>IIBB', data[16:26])
+    assert depth == 8 and kind in (2, 6), (depth, kind)
+    n, at, idat = 4 if kind == 6 else 3, 8, b''
+    while at < len(data):
+        size = struct.unpack('>I', data[at:at + 4])[0]
+        if data[at + 4:at + 8] == b'IDAT':
+            idat += data[at + 8:at + 8 + size]
+        at += size + 12
+    raw, out, prev = zlib.decompress(idat), [], bytes(w * n)
+    for y in range(int(y1)):
+        f, line = raw[y * (w * n + 1)], bytearray(raw[y * (w * n + 1) + 1:(y + 1) * (w * n + 1)])
+        if f:
+            for i in range(w * n):
+                a, b, c = line[i - n] if i >= n else 0, prev[i], prev[i - n] if i >= n else 0
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                line[i] = (line[i] + (a if f == 1 else b if f == 2 else (a + b) // 2 if f == 3 else a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        prev = line
+        if y >= y0:
+            out.append(tuple(line[int(x) * n:int(x) * n + 3]))
+    return out
+
+
+def color_schemes(d):
+    """The browser's own parts of the bubble, scrollbar and lists, have the colours of the theme, on screen: Zen paints the scrollbar
+    white in the dark one also when the computed color-scheme is right."""
+    for theme in ('dark', 'light'):
+        with settings(d, theme=theme):
+            d.get(f'{PAGES}/basic.html')
+            out = open_panel(d, 'pl')
+            d.execute_script("arguments[0].textContent = 'Uno, dos y tres. '.repeat(100)", out)
+            time.sleep(0.3)
+            d.save_screenshot(f'{base.OUT}/scheme-{theme}.png')
+            got = [d.execute_script('return getComputedStyle(arguments[0]).colorScheme', q(d, x)) for x in ('.body', '[data-testid=from]', '[data-testid=to]')]
+            assert got == [theme] * 3, f'{theme}: {got}'
+            r = rect(d, q(d, '.body'))
+            bar = pixels(d, r[2] - 6, r[1] + 3, r[3] - 3)
+            dark = sum(sum(c) < 300 for c in bar) / len(bar)
+            assert len(set(bar)) > 1, f'{theme}: the scrollbar has one colour only, {bar[0]}'
+            assert dark > .5 if theme == 'dark' else dark < .5, f'{theme}: {dark:.0%} of the scrollbar is dark'
 
 
 # --- Zen only: Brave has them in tests/e2e_chrome/cases.py, shortcut_key and copy_on_http

@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { browser } from 'wxt/browser';
+
 export interface Picked {
   text: string;
   /** Viewport rect of the selection (or of the input holding it). */
@@ -134,6 +136,16 @@ export function focusedModal(): Element | undefined {
   while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
   return layerOf(a, ':modal');
 }
+
+/** The focus of this document is in a frame, also in one inside of a closed shadow root: extensions may look into those. */
+export function focusInFrame(): boolean {
+  let a = document.activeElement;
+  for (let r; a && (r = openOrClosed(a)?.activeElement); ) a = r;
+  return !!a && /^(?:i?frame|object|embed)$/.test(a.localName);
+}
+const openOrClosed = (e: Element): ShadowRoot | null | undefined =>
+  import.meta.env.BROWSER === 'firefox' ? (e as Element & { openOrClosedShadowRoot: ShadowRoot | null }).openOrClosedShadowRoot
+    : e instanceof HTMLElement ? (browser as { dom?: { openOrClosedShadowRoot(e: Element): ShadowRoot | null } }).dom?.openOrClosedShadowRoot(e) : null;
 
 /** The host whose exclusion counts here. about:blank and srcdoc frames have no hostname, but the origin of the page that made
  *  them. In a sandbox they have not even that: neither browser runs content scripts there (measured in Zen and Brave). */

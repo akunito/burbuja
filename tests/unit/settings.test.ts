@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { DEFAULTS, TooLong, editSettings, liveSettings, mergeHosts, normalize, saveSettings } from '../../src/settings';
+import { DEFAULTS, TooLong, editSettings, liveSettings, mergeHosts, normalize, saveSettings, siteOf } from '../../src/settings';
 
 describe('normalize', () => {
   it('defaults on garbage', () => expect(normalize(null)).toEqual(DEFAULTS));
@@ -11,6 +11,23 @@ describe('normalize', () => {
     ]);
   });
   it('repairs bad numbers', () => expect(normalize({ maxChars: -3 }).maxChars).toBe(5000));
+});
+
+describe('excluded sites', () => {
+  it.each([
+    ['example.com', 'example.com'], [' Example.COM ', 'example.com'], ['https://example.com/a?b=1#c', 'example.com'], ['example.com:8080', 'example.com'],
+    ['example.com/', 'example.com'], ['*.example.com', 'example.com'], ['.example.com', 'example.com'], ['*://*.example.com/*', 'example.com'],
+    ['http://user@example.com/', undefined], ['münchen.de', 'xn--mnchen-3ya.de'], ['https://ĄĘ.pl/x', 'xn--2da4b.pl'], ['example.com.', 'example.com'],
+    ['nas', 'nas'], ['127.0.0.1:8765', '127.0.0.1'], ['http://[::1]:80/', '[::1]'], ['my_host.lan', 'my_host.lan'],
+    ['a.com, b.com', undefined], ['a.com b.com', undefined], ['goo*le.com', undefined], ['me@example.com', undefined], ['file:///home/me', undefined], ['about:blank', undefined], ['*', undefined], ['https://', undefined],
+  ])('%s is the site %s', (line, site) => expect(siteOf(line)).toBe(site));
+  it('a list stored by an older version works at once; what is no site stays to be seen', () => {
+    expect(normalize({ excludedHosts: ['https://Mail.example.com/inbox', 'mail.example.com', 'two words', ' ', 5] }).excludedHosts).toEqual(['mail.example.com', 'two words']);
+  });
+  it('the edited list is saved as sites, once each, also against what was added elsewhere', () => {
+    expect(mergeHosts(['a.com'], ['a.com', 'https://b.com/x', 'B.com'], ['a.com', 'c.com'])).toEqual(['a.com', 'b.com', 'c.com']);
+    expect(mergeHosts(['a.com'], ['https://c.com'], ['a.com', 'c.com'])).toEqual(['c.com']);
+  });
 });
 
 describe('editSettings', () => {

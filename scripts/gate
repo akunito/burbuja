@@ -2,7 +2,8 @@
 # The one "is it shippable" command. Fast tier (pre-push): typecheck, unit tests, both builds, repo rules
 # (scripts/checks.mjs, self-tested) and web-ext lint against its baseline — one node container.
 # --full first runs the Zen and the Brave e2e on recorded engine replies, normal + Google blocked (needs the host's Zen
-# and Brave in /nix: DESK/X13), then the fast tier, so .output ends as a release build, never the WXT_E2E one.
+# and Brave in /nix: DESK/X13), then the fast tier, so .output ends as a release build, never the WXT_E2E one,
+# and last tests/e2e/closed.py on that build.
 set -euo pipefail
 unset $(git rev-parse --local-env-vars 2>/dev/null)  # under a git hook GIT_DIR & co. point at the real repo
 cd "$(dirname "$0")/.."
@@ -25,4 +26,9 @@ if [ "$FULL" = 1 ]; then
   [ "$BAD" = 0 ] || { echo "gate: FAIL in the e2e, see FAIL and MISS above" >&2; exit 1; }
 fi
 ./scripts/npm run -s gate
+if [ "$FULL" = 1 ]; then
+  # The builds that are shipped, made just now: the e2e ones have an open root, so they cannot tell what a page gets of a closed one.
+  E2E_MODULE=tests.e2e.closed ./scripts/e2e 2>.output/e2e/closed.log || { cat .output/e2e/closed.log; echo "gate: FAIL, a page can press our controls in Zen" >&2; exit 1; }
+  E2E_MODULE=tests.e2e_chrome.closed ./scripts/e2e-chrome || { echo "gate: FAIL, a page can press our controls in Brave" >&2; exit 1; }
+fi
 echo "gate: pass ($([ "$FULL" = 1 ] && echo full || echo fast))"

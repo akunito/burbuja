@@ -244,6 +244,14 @@
   "optExcluded": {
     "message": "Desactivado en estos sitios (uno por línea)"
   },
+  "optNoSites": {
+    "message": "Sin efecto, porque no son nombres de sitios: $P1$. Escríbelos como example.com.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
   "optSaved": {
     "message": "Guardado"
   },

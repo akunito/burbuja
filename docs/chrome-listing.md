@@ -45,7 +45,7 @@ Only the owner can do these: they need the account, money or a legal statement.
 |---|---|---|
 | Name | Burbuja, from `extName` in the package | [75 characters](https://developer.chrome.com/docs/extensions/reference/manifest/name) |
 | Summary | from `extDescription` in the package, below | [132 characters](https://developer.chrome.com/docs/extensions/reference/manifest/description), plain text |
-| Description | below, once per language | plain text; 16,000 characters *(not confirmed: none of the 89 store pages in Google's [index](https://developer.chrome.com/docs/webstore/llms.txt) gives a limit, 2026-12-23; the field in the dashboard will tell)*. The longest below has 2,711 |
+| Description | below, once per language | plain text; 16,000 characters *(not confirmed: none of the 89 store pages in Google's [index](https://developer.chrome.com/docs/webstore/llms.txt) gives a limit, 2026-12-23; the field in the dashboard will tell)*. The longest below has 2,794 |
 | Category | Tools (the one Simple Translate uses) | one |
 | Languages | English and Spanish; Polish is in the package too, so the dashboard will offer it: its [summary](#polski) comes from the package, for the description use the English text if it insists | [the `_locales` of the package](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) |
 | Homepage | https://github.com/akunito/burbuja | |
@@ -70,7 +70,7 @@ Select text and read its translation in a bubble. The text goes to Google, Bing 
 ### Description
 
 ```text
-Burbuja translates the text you select, where you are reading it. A small bubble opens next to the text and closes with Esc or a click outside.
+Burbuja translates the text you select, where you are reading it. A small bubble opens next to the text. It closes with Esc or with a click outside of it; for text in a frame of the page, a click inside that frame.
 
 WHAT IS SENT, AND TO WHOM
 When you ask for a translation, the text you selected and the two languages are sent to a translation engine: Google Translate™, Microsoft Bing or DeepL. If one fails, the text goes to the next one. When you press listen, the translation is sent to Google's text-to-speech. If that does not work, or you switch off its two translation engines, your browser's own voices read it (some of them can be online ones). Nothing is sent before you ask, and the first time a page of Burbuja explains this and waits until you agree. The address of the page is never sent. The developer receives nothing: there is no server, no account and no telemetry.
@@ -109,7 +109,7 @@ Selecciona texto y lee su traducción en una burbuja. El texto va a Google, Bing
 ### Descripción
 
 ```text
-Burbuja traduce el texto que seleccionas, donde lo estás leyendo. Se abre una pequeña burbuja junto al texto y se cierra con Esc o con un clic fuera.
+Burbuja traduce el texto que seleccionas, donde lo estás leyendo. Se abre una pequeña burbuja junto al texto. Se cierra con Esc o con un clic fuera de ella; si el texto está en un marco de la página, con un clic dentro de ese marco.
 
 QUÉ SE ENVÍA Y A QUIÉN
 Cuando pides una traducción, el texto seleccionado y los dos idiomas se envían a un motor de traducción: Google Translate™, Microsoft Bing o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción se envía a la voz de Google. Si no funciona, o desactivas sus dos motores de traducción, la leen las voces de tu navegador (algunas pueden ser en línea). No se envía nada antes de que lo pidas, y la primera vez una página de Burbuja lo explica y espera a que aceptes. Nunca se envía la dirección de la página. El desarrollador no recibe nada: no hay servidor, ni cuenta, ni telemetría.

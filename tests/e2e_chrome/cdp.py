@@ -405,7 +405,14 @@ class Brave(WebDriver):
 
     def _click(self, el):
         if self.js('return arguments[0].localName', el) == 'option':
-            return self.js('__e2e.pick(arguments[0])', el)
+            # in the bubble as a person does it, as made events are refused there: open the list, go to the entry, Enter
+            way = self.js('const o = arguments[0], s = o.closest("select"); return o.getRootNode() === document || o.disabled || s.disabled ? null : [s, o.index - s.selectedIndex]', el)
+            if way is None:
+                return self.js('__e2e.pick(arguments[0])', el)
+            if way[1]:
+                self._click(way[0])
+                self._type((Keys.ARROW_DOWN if way[1] > 0 else Keys.ARROW_UP) * abs(way[1]) + Keys.ENTER)
+            return None
         # Two frames first: a person clicks what is painted. A click between Preact's render and its passive effects has its
         # own case, engine_menu_at_once.
         self.js('const done = arguments[0]; requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))', asynchronous=True)
@@ -492,6 +499,9 @@ class Brave(WebDriver):
     def get_window_size(self, windowHandle='current'):
         r = self.execute(C.GET_WINDOW_RECT)['value']
         return {'width': r['width'], 'height': r['height']}
+
+    def get_screenshot_as_png(self):
+        return base64.b64decode(self.execute(C.SCREENSHOT)['value'])
 
     def save_screenshot(self, filename):
         with open(filename, 'wb') as f:

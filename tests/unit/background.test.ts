@@ -6,6 +6,7 @@ import type { ToBackground, TtsReply } from '../../src/messages';
 import { type Call, mockFetch } from './helpers';
 
 let onMessage: (m: ToBackground, sender: unknown, reply: (r: unknown) => void) => unknown;
+let onCommand: (name: string) => Promise<void>;
 let calls: Call[];
 /** Data permissions as Firefox reports them; undefined = the built-in consent is switched off; 'throws' = the API fails. */
 let granted: string[] | undefined | 'throws';
@@ -15,7 +16,7 @@ async function start(settings: object = {}, key = ''): Promise<void> {
   await fakeBrowser.storage.sync.set({ settings });
   if (key) await fakeBrowser.storage.local.set({ deeplKey: key });
   const ev = { addListener() {} };
-  Object.assign(fakeBrowser, { commands: { onCommand: ev }, permissions: {
+  Object.assign(fakeBrowser, { commands: { onCommand: { addListener(l: typeof onCommand) { onCommand = l; } } }, permissions: {
     onAdded: ev, onRemoved: ev,
     async getAll() { if (granted === 'throws') throw new Error('x'); return { origins: [], permissions: [], data_collection: granted }; },
     // what Firefox answers with the consent feature off (read in Zen 1.22.1b, ext-permissions.js)
@@ -44,6 +45,63 @@ describe('background', () => {
     expect(calls.length).toBe(3); // the cache works in normal windows
     await translate({}, { incognito: true });
     expect(calls.length).toBe(4);
+  });
+  it('closing the bubble ends the download of the voice, and so does a new listen; "only" leaves the translation alone', async () => {
+    // what fetch does: rejects when its signal aborts
+    const held = () => { calls = mockFetch((_, init) => new Promise((_res, rej) => init!.signal!.addEventListener('abort', () => rej(new DOMException('x', 'AbortError'))))); };
+    const tts = (text = 'Hola. '.repeat(100)) => ask<TtsReply>({ type: 'tts', text, lang: 'es' });
+    const sent = (n: number) => vi.waitFor(() => expect(calls.length).toBe(n));
+    for (const end of [{ type: 'cancel' }, { type: 'cancel', only: 'tts' }]) {
+      await start();
+      held();
+      const voice = tts();
+      await sent(1);
+      onMessage(end as ToBackground, { tab: { id: 1 } }, () => {});
+      expect(await voice).toEqual({ ok: false });
+      expect(calls.length).toBe(1);
+    }
+    const first = tts();
+    await sent(2);
+    const second = tts();
+    expect(await first).toEqual({ ok: false });
+    await sent(3);
+    const translation = translate();
+    await sent(4);
+    onMessage({ type: 'cancel', only: 'tts' }, { tab: { id: 1 } }, () => {});
+    expect(await second).toEqual({ ok: false });
+    onMessage({ type: 'cancel' }, { tab: { id: 1 } }, () => {});
+    expect((await translation as { aborted?: boolean }).aborted).toBe(true);
+  });
+  it('tests of two engines do not cancel each other; a new translation in a page cancels the one before', async () => {
+    await start();
+    const waiting: (() => void)[] = [];
+    calls = mockFetch((_, init) => new Promise((res, rej) => { init!.signal!.addEventListener('abort', () => rej(new DOMException('x', 'AbortError'))); waiting.push(() => res([200, '{"translation":"Hola"}'])); }));
+    const ours = (engine: string) => new Promise<ChainResult>((res) => onMessage({ type: 'translate', id: 1, text: 'Hello', from: 'en', to: 'es', engine } as ToBackground, { tab: { id: 1 }, frameId: 0, url: fakeBrowser.runtime.getURL('/options.html' as never) }, (r) => res(r as ChainResult)));
+    const both = [ours('google'), ours('bing')];
+    await vi.waitFor(() => expect(waiting.length).toBe(2));
+    waiting.forEach((f) => f());
+    expect((await both[0])!.ok).toBe(true);
+    expect((await both[1])!.attempts.map((a) => a.error)).not.toContain('aborted');
+    const old = translate({ text: 'One' });
+    await vi.waitFor(() => expect(waiting.length).toBe(3));
+    void translate({ text: 'Two' });
+    expect((await old as { aborted?: boolean }).aborted).toBe(true);
+  });
+  it('the shortcut goes to one frame: the top one, or the one that it names, or the last used where it cannot answer', async () => {
+    await start();
+    const sent: unknown[][] = [];
+    let top: () => Promise<unknown> = async () => undefined;
+    Object.assign(fakeBrowser.tabs, { query: async () => [{ id: 7 }], sendMessage: async (...a: unknown[]) => { sent.push(a); return (a[2] as { frameId: number }).frameId ? undefined : top(); } });
+    const press = async () => { sent.length = 0; await onCommand('translate-selection'); return sent.map((a) => (a[2] as { frameId?: number } | undefined)?.frameId); };
+    expect(await press()).toEqual([0]);
+    top = async () => 4;
+    expect(await press()).toEqual([0, 4]);
+    top = async () => { throw new Error('Receiving end does not exist'); };
+    expect(await press()).toEqual([0]);
+    onMessage({ type: 'here' }, { tab: { id: 7 }, frameId: 9 }, () => {});
+    expect(sent.at(-1)).toEqual([7, { type: 'last', frame: 9 }, { frameId: 0 }]);
+    await new Promise((r) => setTimeout(r));
+    expect(await press()).toEqual([0, 9]);
   });
   it('listen asks Google only while a Google engine is enabled', async () => {
     const off = [{ id: 'google', enabled: false }, { id: 'google-gtx', enabled: false }];

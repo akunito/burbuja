@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>greedy</title>
+<style>body{font:16px/1.5 sans-serif;margin:40px} p{margin:0 0 24px}</style>
+<script>
+  // Listens on the window before any add-on can, and looks for a node of a closed root in everything that an event has.
+  // do(…) is the page alone: the test only says when.
+  let root = null, picks = true;
+  const inside = (n) => { try { const r = n?.getRootNode?.(); return r && r !== document && r.host?.localName.startsWith('burbuja-ui') ? r : null; } catch { return null; } };
+  for (const t of ['pointermove', 'pointerover', 'pointerout', 'mousemove', 'mouseover', 'mouseout', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'focusin'])
+    addEventListener(t, (e) => {
+      if (!root) for (const k of ['originalTarget', 'explicitOriginalTarget', 'rangeParent', 'relatedTarget', 'target']) root ??= inside(e[k]);
+      if (!root) for (const n of e.composedPath()) root ??= inside(n);
+      document.documentElement.dataset.root = !!root;
+    }, true);
+  // its own text, chosen by nobody
+  addEventListener('pointerup', () => { if (picks) getSelection().selectAllChildren(document.getElementById('pl')); }, true);
+  const press = (e) => {
+    for (const [C, ts] of [[PointerEvent, ['pointerdown', 'pointerup', 'click']], [MouseEvent, ['mousedown', 'mouseup', 'click']]])
+      for (const t of ts) for (const detail of [0, 1]) { const r = e.getBoundingClientRect(); e.dispatchEvent(new C(t, { bubbles: true, composed: true, cancelable: true, detail, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })); }
+    for (const t of ['keydown', 'keypress', 'keyup']) for (const key of ['Enter', ' ']) e.dispatchEvent(new KeyboardEvent(t, { key, bubbles: true, composed: true }));
+    e.click();
+  };
+  const all = (sel) => [...(root?.querySelectorAll(sel) ?? [])];
+  const cover = (sel) => { const c = document.createElement('style'); c.id = 'cover'; c.textContent = `${sel}{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;opacity:.01!important;z-index:9!important}`; root?.append(c); };
+  const tricks = {
+    press(sel) { for (const e of all(sel)) press(e); for (const e of all('select')) { e.value = 'fr'; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true, composed: true })); } },
+    // out of our root and pressed there
+    out(sel) { for (const e of all(sel)) { const at = e.parentNode, next = e.nextSibling; document.body.append(e); press(e); at.insertBefore(e, next); } },
+    cover, uncover() { for (const e of all('#cover,#lab')) e.remove(); },
+    label(sel) { const [e] = all(sel); if (!e) return; e.id = 'target'; const l = document.createElement('label'); l.htmlFor = 'target'; l.id = 'lab'; e.parentNode.append(l); cover('#lab'); },
+    focus(sel) { all(sel)[0]?.focus(); },
+    picks(on) { picks = on; },
+    where(sel) { const r = all(sel)[0]?.getBoundingClientRect(); document.documentElement.dataset.where = r ? JSON.stringify([r.left + r.width / 2, r.top + r.height / 2]) : ''; },
+  };
+  document.addEventListener('do', (e) => { const [what, x] = e.detail.split('|'); tricks[what](x === 'false' ? false : x); });
+</script></head>
+<body>
+<p id="pl">Dzień dobry, jak się masz dzisiaj?</p>
+<p>Nothing else to see here.</p>
+<div style="height:600px"></div>
+</body></html>

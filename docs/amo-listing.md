@@ -27,14 +27,13 @@ A version number can be used only once in both channels together, and a listed v
 | Screenshots and captions | the list below |
 | Privacy policy | the English part of [`privacy-policy.md`](privacy-policy.md) for English (US), the Spanish part for Spanish (Spain), without the heading |
 | Support email | optional, public if set |
-| DeepL test key | **required, the notes announce it**: so the reviewer can test DeepL: *Manage Status & Versions* → the version → *Notes for Reviewers*, add a last line with a DeepL API Free key made for this and revoke it after the review. Only there: never in `amo-metadata.json`, which is public |
 
 AMO also has API endpoints for them (`PATCH …/addons/addon/<id>/` with `icon`, `POST …/previews/`, `PATCH …/eula_policy/`).
 
 ### After the approval
 
 1. Install from the AMO page in Firefox and Zen.
-2. `git worktree add .output/gh-pages gh-pages`, `./scripts/npm run handover -- 0.2.0 .output/gh-pages/updates.json`, commit and push `gh-pages`. Installs of the self-distributed 0.1.0 then get 0.2.0 from AMO within a day and take every later version from AMO, with their settings (`./scripts/e2e migration`). Not needed again for later versions. Leave that file online.
+2. `git worktree add .output/gh-pages gh-pages`, `./scripts/npm run handover -- <version> .output/gh-pages/updates.json` with the version that AMO has just made public, the first listed one (the script refuses any other), commit and push `gh-pages`. Installs of the self-distributed 0.1.0 then get that version from AMO within a day and take every later version from AMO, with their settings (`./scripts/e2e migration`). Not needed again for later versions. Leave that file online.
 3. Attach the signed `.xpi` to the GitHub release, and update the *Installation* section and the badge of the README.
 
 ### If something goes wrong
@@ -70,7 +69,7 @@ Select text on any page, click the small icon and read the translation in a bubb
 
 ### Description
 
-Burbuja translates what you select, where you are reading it. A small bubble opens next to the text and closes with Esc or a click outside.
+Burbuja translates what you select, where you are reading it. A small bubble opens next to the text. It closes with Esc or with a click outside of it; for text in a frame of the page, a click inside that frame.
 
 **How to use**
 
@@ -114,7 +113,7 @@ Selecciona texto en cualquier página, pulsa el icono y lee la traducción en un
 
 ### Descripción
 
-Burbuja traduce lo que seleccionas, donde lo estás leyendo. Se abre una pequeña burbuja junto al texto y se cierra con Esc o con un clic fuera.
+Burbuja traduce lo que seleccionas, donde lo estás leyendo. Se abre una pequeña burbuja junto al texto. Se cierra con Esc o con un clic fuera de ella; si el texto está en un marco de la página, con un clic dentro de ese marco.
 
 **Cómo se usa**
 
@@ -155,41 +154,44 @@ Las mismas cinco y en el mismo orden. Textos:
 Update the version in the first line for every submission.
 
 ````text
-Burbuja 0.3.0, update of 0.2.0. Same permissions, hosts and data types.
+Burbuja 0.3.0, the first public version: please read it as a new add-on. 0.2.0 was never public or reviewed. Permissions, hosts and data types are still the same as in it.
 
-CHANGED SINCE 0.2.0
-- Network: text-to-speech asks with client=gtx, before client=dict-chrome-ex; same host and data. Nothing is sent while the settings cannot be read.
-- Bubble: can be dragged. In an open dialog, popover or fullscreen element of the page our host element is placed inside it, as a popover, while icon or bubble are shown. Its name is random in part. Pointer and key events made by page scripts are ignored.
-- Excluded sites also cover their about:blank and srcdoc frames.
-- Options: one storage.sync write at a time; refused ones are retried.
+SINCE 0.2.0 (only useful if you have its files)
+- Text-to-speech asks with client=gtx, before client=dict-chrome-ex; same host and data.
+- The bubble can be dragged. In an open dialog, popover or fullscreen element of the page our host element is placed inside it.
+- The shortcut translates only in the frame the user is in, before in every frame with a selection.
+- Excluded sites also cover their about:blank and srcdoc frames, and can be typed as addresses.
 - The sources also build a Chrome version; its data notice is not in this package.
 
 TEST (no account needed)
-1. Open any page with foreign text, for example https://pl.wikipedia.org/wiki/Krak%C3%B3w
-2. Select a sentence with the mouse: a small icon appears next to it. Click it: the bubble shows the translation. Alt+Shift+T does the same.
+1. Open a page with foreign text, for example https://pl.wikipedia.org/wiki/Krak%C3%B3w
+2. Select a sentence with the mouse and click the small icon next to it: the bubble shows the translation. Alt+Shift+T does the same.
 3. In the bubble: change a language, swap, the engine chip, listen, copy, drag by the top bar. Esc closes it.
-4. Options: enable, order and test the engines. DeepL is optional and needs an API key: a test key is at the end of these notes in the Developer Hub (not in the public sources). Paste it, press Save and allow it.
+4. Options: enable, order and test the engines. DeepL is optional and needs your own API key: paste it, press Save and allow it.
 
-NETWORK (all in src/engines/ and src/tts.ts, only after a click or the shortcut)
+NETWORK (src/engines/, src/tts.ts; only after a click or the shortcut)
 - translate-pa.googleapis.com, translate.googleapis.com: Google Translate
 - edge.microsoft.com/translate: Bing
 - api-free.deepl.com, api.deepl.com: only with the user's key
-- translate.google.com/translate_tts: when the user presses listen, unless both Google engines are off
-The Google and Bing endpoints are the ones their own web and browser clients use, not a contracted API. The key in src/engines/google.ts is Google's public web-client key. Replies are parsed as JSON or decoded as audio; no remote code.
+- translate.google.com/translate_tts: on listen, unless both Google engines are off
+The Google and Bing endpoints are those of their own web and browser clients, not a contracted API. The key in src/engines/google.ts is Google's public web-client key. Replies are parsed as JSON or decoded as audio; no remote code.
 
 DATA CONSENT
-Required websiteContent: the selected text. Optional authenticationInfo: the DeepL key, requested with permissions.request() when the user saves one; without it DeepL is skipped (src/settings.ts, entrypoints/background.ts). No page URL, cookies or identifiers are sent.
+Required websiteContent: the selected text. Optional authenticationInfo: the DeepL key, requested with permissions.request() on Save; without it DeepL is skipped. No page URL, cookies or identifiers are sent.
 
 WHY <all_urls>
-The user can select text on any site and in any frame. The content script only watches for selections, shows the icon and draws the bubble in a closed shadow root. It sends nothing by itself.
+The user can select text on any site and in any frame. The content script watches for selections and shows icon and bubble. Without a press of the user it sends no text.
+
+CLOSED SHADOW ROOT: NO SECURITY BOUNDARY
+In Firefox a page can reach its nodes through event.originalTarget, and read or restyle the bubble. So our controls ignore events made by scripts, count a click only where we placed icon or bubble, and a key only on a control the user went to (meant() in entrypoints/content/index.tsx). The DeepL key is never in the page.
 
 BUILD
-Bundled and minified by WXT (Vite). Default environment (Node 24.14.0, npm 11.9.0), from the source archive:
+WXT (Vite), minified. Default environment (Node 24.14.0, npm 11.9.0), from the source archive:
 npm ci
 npx wxt build -b firefox
-The result, .output/firefox-mv2, is byte for byte the submitted package. Checked on x86-64, not on ARM64. Docker variant in README.md, "AMO reviewers".
+.output/firefox-mv2 is then byte for byte the package (x86-64; ARM64 not checked). Docker: README.md, "AMO reviewers".
 
 LINTER WARNINGS
-- innerHTML (2): Preact's own dangerouslySetInnerHTML code; Burbuja never uses that prop.
-- Android 140/142: not offered for Android, so there is no gecko_android key.
+- innerHTML (2): Preact's own code for dangerouslySetInnerHTML, never used here.
+- Android 140/142: not offered for Android.
 ````

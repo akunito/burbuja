@@ -11,7 +11,7 @@ import type { EngineId } from '../../src/engines/types';
 import { uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
 import type { ToBackground, ToContent, TranslateReply, TtsReply } from '../../src/messages';
-import { OPEN, focusedModal, frame, hostExcluded, layerOf, nest, pageHost, pickSelection, type Picked } from '../../src/selection';
+import { OPEN, focusInFrame, focusedModal, frame, hostExcluded, layerOf, nest, pageHost, pickSelection, type Picked } from '../../src/selection';
 import { type Settings, enabledEngines, liveSettings } from '../../src/settings';
 import { type Actions, App, type PanelState, type ViewState } from './App';
 import css from './bubble.css?inline';
@@ -27,7 +27,14 @@ const hostName = () => (import.meta.env.WXT_E2E === '1' ? 'burbuja-ui' : `burbuj
 
 // What the page may take for a click or a focus outside of its dialog: many close it, or take the focus back, then. `wheel`: others stop
 // it everywhere but in the dialog. `input` of our selects: a form around the dialog. (`change` never leaves a shadow root.)
+// Always, not only while we are in a dialog of the browser: many dialogs are a <div> that closes with a press outside of it.
 const ISOLATED = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'dblclick', 'auxclick', 'contextmenu', 'focusin', 'focusout', 'input', 'wheel'];
+
+// Firefox tells the page which node of ours the pointer is over, closed root or not: event.originalTarget, explicitOriginalTarget and
+// rangeParent (measured in Zen; Brave has none of them). Pages get these events of our host only if they listened on the window before us.
+const HOVER = ['pointermove', 'pointerover', 'pointerout', 'mousemove', 'mouseover', 'mouseout'] as const;
+/** <html> scaled more than this by the page: an icon as large as the window would take any click. */
+const MAX_SCALE = 3;
 
 const mark = (k: string, v: string) => { if (import.meta.env.WXT_E2E === '1') document.documentElement.dataset[k] = v; };
 // async: without a background (updated add-on) sendMessage throws instead of rejecting
@@ -77,11 +84,16 @@ export default defineContentScript({
     let scrolled = 0;
     // The next two frames may bring a scroll event of our own making.
     let settling = false;
+    /** Firefox: the Tab key is down or our part is pressed, so a focus that comes now comes from the user. */
+    let way = false;
+    /** The control that the user has put the focus on. A page that holds our nodes can focus one and wait for an Enter meant for itself. */
+    let chosen: EventTarget | undefined;
+    let listenId = 0;
     let copying = false;
     let langsCache: { loc: string; list: ViewState['langs'] } | undefined;
 
     const view: ViewState = {
-      theme: 'dark', speaking: false, showDict: true, langs: [],
+      at: [], theme: 'dark', speaking: false, showDict: true, langs: [],
       langName: (c) => langName(c, uiLocale()),
     };
 
@@ -117,10 +129,10 @@ export default defineContentScript({
             container.classList.add('own');
           });
           for (const t of ISOLATED) {
-            // Our close button takes the host out of the layer in the middle of its own click, which still goes on to the dialog. One
-            // for each type: our Copy button makes a focusin in the middle of its click.
+            // Our close button takes the host out of the layer in the middle of its own click, which still goes on to the dialog: only
+            // what began in here is stopped. One for each type: our Copy button makes a focusin in the middle of its click.
             let began: Event | undefined;
-            shadow.addEventListener(t, (e) => { began = layer && e; }, { capture: true, passive: true });
+            shadow.addEventListener(t, (e) => { began = e; }, { capture: true, passive: true });
             shadow.addEventListener(t, (e) => { if (e === began) e.stopPropagation(); began = undefined; }, { passive: true });
           }
           // A label, a summary or a link around the page's dialog acts on our clicks also when it does not hear of them.
@@ -128,11 +140,24 @@ export default defineContentScript({
           // Not displayed any more: the layer (or one around it) was closed or removed, or only our host was. One observer for all of
           // these, as there is no event for the last two. It comes before the paint: a host put back here was never gone on screen.
           new ResizeObserver(() => { if (layer && !copying && !host.getClientRects().length && !putBack()) actions.close(); }).observe(host);
-          shadow.addEventListener('focusin', (e) => { held = e.target as HTMLElement; });
+          shadow.addEventListener('focusin', (e) => {
+            held = e.target as HTMLElement;
+            if (way) chosen = held;
+            else if (chosen !== held) chosen = undefined;
+          });
+          // A letter or an arrow key chooses in a select, and no click follows that meant() could refuse.
+          if (import.meta.env.BROWSER === 'firefox') shadow.addEventListener('keydown', (e) => {
+            const k = e as KeyboardEvent;
+            if ((k.target as Element).localName === 'select' && k.target !== chosen && k.key !== 'Tab' && !k.ctrlKey && !k.altKey && !k.metaKey) k.preventDefault();
+          }, { capture: true });
           // Chromium still tells of the focus that a removed element takes with it, before the removal: seen from the next microtask.
-          shadow.addEventListener('focusout', () => queueMicrotask(() => { if (host.isConnected) held = shadow.activeElement as HTMLElement | null ?? undefined; }));
+          shadow.addEventListener('focusout', () => queueMicrotask(() => {
+            if (!host.isConnected) return;
+            held = shadow.activeElement as HTMLElement | null ?? undefined;
+            if (chosen !== held && document.hasFocus()) chosen = undefined;  // not when the window loses it and gives it back later
+          }));
           shadow.addEventListener('scroll', (e) => { if ((e.target as Element).className === 'body') scrolled = (e.target as Element).scrollTop; }, { capture: true, passive: true });
-          container.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); actions.close(); } });
+          container.addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Escape') { e.stopPropagation(); actions.close(); } });
           return container;
         },
         onRemove(container) {
@@ -166,6 +191,7 @@ export default defineContentScript({
       if (layer === to && (to ? host.matches(':popover-open') : host === page.lastElementChild)) return;
       // held: only when we were taken out, and not if the page has put the focus somewhere itself
       const focused = shadow.activeElement as HTMLElement | null ?? (document.activeElement === document.body ? held : undefined);
+      const users = focused === chosen;
       setLayer(to);
       host.removeAttribute('popover');
       // to.shadowRoot: a child of an element with a shadow root is displayed only where that has a slot for it
@@ -185,7 +211,8 @@ export default defineContentScript({
         settling = true;
         requestAnimationFrame(() => requestAnimationFrame(() => { settling = false; }));
       }
-      focused?.focus({ preventScroll: true });
+      if (users && focused) actions.focus(focused);
+      else focused?.focus({ preventScroll: true });
     };
     /**
      * The page wrote an element again that our host was in, but neither closed its layer nor took away the text that we are for: back
@@ -253,15 +280,22 @@ export default defineContentScript({
         });
     };
 
+    /** Also ends the download: a long text is one request for every 200 characters. */
+    const hush = () => {
+      stopAudio();
+      listenId++;
+      if (view.speaking && !ctx.isInvalid) void send({ type: 'cancel', only: 'tts' }).catch(() => {});
+      view.speaking = false;
+    };
+
     const open = async (picked: Picked) => {
       const s = await settings.load().catch(() => undefined);
       if (!s) return;
       await ensureUi();
-      stopAudio();
+      hush();
       clearTimeout(iconTimer);
       view.icon = undefined;
       seat(picked.node);
-      view.speaking = false;
       view.anchor = picked.rect;
       view.panel = {
         text: picked.text, from: 'auto', to: s.targetLang || defaultTarget(navigator.languages),
@@ -270,8 +304,33 @@ export default defineContentScript({
       translate();
     };
 
+    /** Where we have put icon, bubble or menu. */
+    const within = (e: PointerEvent) => {
+      const m = e.pointerType === 'touch' ? 12 : 1;  // a finger is taken for the control next to it
+      return view.at.some((b) => e.clientX >= b.left - m && e.clientX <= b.right + m && e.clientY >= b.top - m && e.clientY <= b.bottom + m);
+    };
+
     const actions: Actions = {
-      openFromIcon() { if (pending) void open(pending); },
+      /**
+       * Our closed root is no boundary in Firefox (HOVER): the page can hold our nodes, move them, stretch them over the window or put
+       * a label of its own on them. So not a press made by script, not a click outside of where we have put icon, bubble or menu
+       * ourselves, and a key only on a control that the user has gone to. No such focus rule in Chrome: the page has no way to our
+       * nodes there, and a screen reader presses without one.
+       */
+      meant(e) {
+        if (!e.isTrusted) return false;
+        if (!e.detail) return import.meta.env.BROWSER !== 'firefox' || (!!chosen && e.currentTarget === chosen);
+        if (within(e as PointerEvent)) return true;
+        paint();  // <html> got another transform or zoom since: the bubble goes to its place again
+        return false;
+      },
+      focus(el) {
+        const before = way;
+        way = true;
+        el.focus({ preventScroll: true });
+        way = before;
+      },
+      openFromIcon() { if (pending && view.icon) void open(pending); },
       setFrom(code) { if (view.panel) { view.panel.from = code; translate(); } },
       setTo(code) { if (view.panel) { view.panel.to = code; translate(); } },
       swap() {
@@ -289,13 +348,14 @@ export default defineContentScript({
       async listen() {
         const p = view.panel;
         const r = p?.result;
-        if (view.speaking) { stopAudio(); view.speaking = false; paint(); return; }
+        if (view.speaking) { hush(); paint(); return; }
         if (!p || !r?.ok) return;
         primeAudio();
+        const id = ++listenId;
         view.speaking = true;
         paint();
         const reply = await send<TtsReply>({ type: 'tts', text: r.text, lang: r.to }).catch(() => ({ ok: false }) as TtsReply);
-        if (!view.speaking) return;
+        if (id !== listenId) return;
         // not speakFallback(): the browser's voice may be an online one
         if (import.meta.env.BROWSER !== 'firefox' && !reply.ok && reply.needsConsent) {
           view.speaking = false;
@@ -319,8 +379,9 @@ export default defineContentScript({
           mark('burbujaAudio', 'ended');
         } catch (e) {
           mark('burbujaAudio', `error:${(e as Error)?.name}`);
-          await speakFallback(r.text, r.to);
+          if (id === listenId) await speakFallback(r.text, r.to);
         }
+        if (id !== listenId) return;
         view.speaking = false;
         paint();
       },
@@ -342,9 +403,8 @@ export default defineContentScript({
         }
       },
       close() {
-        stopAudio();
+        hush();
         if (ctx.isInvalid) return;
-        view.speaking = false;
         if (view.panel) { reqId++; void send({ type: 'cancel' }).catch(() => {}); }
         view.panel = undefined;
         view.icon = undefined;
@@ -373,6 +433,8 @@ export default defineContentScript({
     const inOurUi = (e: Event) => !!ui && e.composedPath().includes(ui.shadowHost);
 
     const check = async (px?: number, py?: number) => {
+      // each selection, not only the first press: a tool of the page around may have been pressed meanwhile without taking the focus
+      if (window !== top && !document.getSelection()?.isCollapsed) here(true);
       // settings unreadable: no icon, the site may be an excluded one. The next selection reads them again.
       const s = await settings.load().catch(() => undefined);
       if (!s || ctx.isInvalid || !iconAllowed(s)) return;
@@ -386,6 +448,7 @@ export default defineContentScript({
       const x = Math.max(4, Math.min((px ?? picked.rect.right) + 6, f.vw - size));
       const y = Math.max(4, Math.min((py ?? picked.rect.bottom) + 10, f.vh - size));
       view.icon = { x: (x - f.x) / f.k, y: (y - f.y) / f.k };
+      if (!view.panel) view.at = [{ left: x, top: y, right: x + ICON_SIZE * Math.min(f.k, MAX_SCALE), bottom: y + ICON_SIZE * Math.min(f.k, MAX_SCALE) }];
       paint();
       clearTimeout(iconTimer);
       iconTimer = window.setTimeout(hideIcon, ICON_TTL_MS);
@@ -414,12 +477,30 @@ export default defineContentScript({
       }, { capture: true });
     }
 
+    // Not with a button down: a drag of ours needs them, and one of the page that crosses our icon does too.
+    for (const t of HOVER) ctx.addEventListener(window, t, (e: MouseEvent) => {
+      if ((view.icon || view.panel) && !e.buttons && inOurUi(e)) e.stopImmediatePropagation();
+    }, { capture: true, passive: true });
+
+    /** Which frame the user is in, as the top one knows it: its own last press or key, and the last frame that told of one, with the time. */
+    let used = 0;
+    let last: { frame: number; at: number } | undefined;
+    let told = false;
+    const here = (again = false) => {
+      if (window === top) used = performance.now();
+      else if (!told || again) { told = true; void send({ type: 'here' }).catch(() => {}); }
+    };
+    ctx.addEventListener(window, 'blur', () => { told = false; });
+
     // a press that began in the bubble (a drag) may end over the page, e.g. when Esc removed the bubble meanwhile
     let ourPress = false;
     // Not isTrusted: made by the page's own script. It must not open, move or close anything of ours.
     ctx.addEventListener(document, 'pointerdown', (e: PointerEvent) => {
       if (!e.isTrusted) return;
-      if ((ourPress = inOurUi(e))) return;
+      here();
+      ourPress = inOurUi(e);
+      way = ourPress && within(e);
+      if (ourPress) return;
       pending = undefined;
       if (view.icon || view.panel) actions.close();
     }, { capture: true });
@@ -427,7 +508,7 @@ export default defineContentScript({
     ctx.addEventListener(document, 'pointerup', (e: PointerEvent) => {
       if (!e.isTrusted) return;
       const ours = ourPress;
-      ourPress = false;  // consumed here: a page may hide its own next pointerdown from us
+      way = ourPress = false;  // consumed here: a page may hide its own next pointerdown from us
       if (e.button !== 0 || ours || inOurUi(e)) return;
       const x = e.clientX, y = e.clientY;
       // the selection is final only after the mouseup default action
@@ -435,7 +516,7 @@ export default defineContentScript({
     }, { capture: true });
 
     // no pointerup follows, e.g. a native drag of the bubble's own text
-    ctx.addEventListener(document, 'pointercancel', (e) => { if (e.isTrusted) ourPress = false; }, { capture: true });
+    ctx.addEventListener(document, 'pointercancel', (e) => { if (e.isTrusted) way = ourPress = false; }, { capture: true });
 
     let keyTimer = 0;
     ctx.addEventListener(document, 'keyup', (e: KeyboardEvent) => {
@@ -449,30 +530,46 @@ export default defineContentScript({
     let ourEsc = false;
     // window, not document: before the listeners that the page added to its document when it was loaded
     ctx.addEventListener(window, 'keydown', (e: KeyboardEvent) => {
-      if (!e.isTrusted || e.key !== 'Escape') return;
+      if (!e.isTrusted) return;
+      here();
+      way = e.key === 'Tab';
+      if (e.key !== 'Escape') return;
       if (!e.repeat) ourEsc = !!(view.panel && layer);
       if (ourEsc) { e.preventDefault(); e.stopImmediatePropagation(); }
       if (view.panel || view.icon) actions.close();
     }, { capture: true });
     ctx.addEventListener(window, 'keyup', (e: KeyboardEvent) => {
-      if (!e.isTrusted || e.key !== 'Escape' || !ourEsc) return;
+      if (!e.isTrusted) return;
+      way = false;
+      if (e.key !== 'Escape' || !ourEsc) return;
       ourEsc = false;
       e.stopImmediatePropagation();
     }, { capture: true });
     // the keyup goes to another window, tab or frame
-    ctx.addEventListener(window, 'blur', () => { ourEsc = false; });
+    ctx.addEventListener(window, 'blur', () => { way = ourEsc = false; });
 
     ctx.addEventListener(window, 'scroll', () => { if (view.icon && !view.panel && !settling) hideIcon(); }, { capture: true, passive: true });
 
-    browser.runtime.onMessage.addListener((raw: unknown) => {
+    /**
+     * The shortcut. The background asks the top frame first: it translates its own selection, or answers with the frame that the user is
+     * in, which then gets the message alone. So never two texts for one key press, and not an old selection in the frame of a mail.
+     * By the focus, as far as it goes (it is in the address bar when the user has just been there, and the page can move it), and by
+     * the last press or key: trusted events, told by messages that a page can neither send nor see.
+     */
+    const command = async (): Promise<number | undefined> => {
+      const s = await settings.load();
+      const picked = hostExcluded(pageHost(), s.excludedHosts) ? null
+        : pickSelection(document, { ignoreEditable: false, maxChars: s.maxChars, host: ui?.shadowHost });
+      if (last && (last.at > used || !picked) && focusInFrame()) return last.frame;
+      if (picked) void open(picked);
+    };
+    browser.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse: (r: unknown) => void) => {
       const m = raw as ToContent;
-      if (import.meta.env.BROWSER !== 'firefox' && m?.type === 'agreed') return agreed();
+      if (import.meta.env.BROWSER !== 'firefox' && m?.type === 'agreed') return void agreed();
+      if (m?.type === 'last') last = { frame: m.frame, at: performance.now() };
       if (m?.type !== 'command' || m.name !== 'translate-selection') return;
-      void settings.load().then((s) => {
-        if (hostExcluded(pageHost(), s.excludedHosts)) return;
-        const picked = pickSelection(document, { ignoreEditable: false, maxChars: s.maxChars, host: ui?.shadowHost });
-        if (picked) void open(picked);
-      }, () => {});
+      command().then(sendResponse, () => sendResponse(undefined));
+      return true;
     });
   },
 });

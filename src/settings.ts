@@ -47,6 +47,25 @@ export const DEEPL_KEY = 'deeplKey';
 export const CONSENT_KEY = 'consent';
 export const CONSENT_VERSION = 1;
 
+const PLAIN_HOST = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/;
+/**
+ * The host that a line of the list of excluded sites means, written as location.hostname has it: also for a whole address, a port, a
+ * path, `*.host` and a name with other letters than ASCII. undefined: not a site.
+ */
+export function siteOf(line: string): string | undefined {
+  const x = line.trim().toLowerCase();
+  if (PLAIN_HOST.test(x)) return x;  // nearly always, and in every page: new URL() only for the others
+  const rest = x.replace(/^[a-z*][a-z0-9*.+-]*:\/\//, '').replace(/^\*?\./, '');
+  if (!rest || /^[/\\]/.test(rest)) return;  // file:///home would become the host `home`
+  try {
+    const u = new URL(`http://${rest}`), h = u.hostname.replace(/\.$/, '');
+    return !u.username && (PLAIN_HOST.test(h) || h.startsWith('[')) ? h : undefined;
+  } catch { /* spaces, an impossible port… */ }
+}
+/** What cannot be read stays as it is: it excludes nothing, and the options page says so. */
+const toSites = (hosts: readonly unknown[]): string[] =>
+  [...new Set(hosts.filter((h): h is string => typeof h === 'string' && !!h.trim()).map((h) => siteOf(h) ?? h.trim()))];
+
 /** Merge stored data over defaults; unknown engines dropped, new engines appended enabled. */
 export function normalize(raw: unknown): Settings {
   const s = { ...DEFAULTS, ...(raw && typeof raw === 'object' ? (raw as Partial<Settings>) : {}) } as Settings;
@@ -58,7 +77,7 @@ export function normalize(raw: unknown): Settings {
   for (const id of ENGINE_IDS) if (!seen.has(id)) engines.push({ id, enabled: true });
   s.engines = engines;
   if (!Number.isFinite(s.maxChars) || s.maxChars < 1) s.maxChars = DEFAULTS.maxChars;
-  if (!Array.isArray(s.excludedHosts)) s.excludedHosts = [];
+  s.excludedHosts = Array.isArray(s.excludedHosts) ? toSites(s.excludedHosts) : [];
   s.v = 1;
   return s;
 }
@@ -69,11 +88,14 @@ export async function saveSettings(s: Settings): Promise<void> {
   await browser.storage.sync.set({ [SYNC_KEY]: normalize(s) });
 }
 
-/** The edited list of excluded sites, plus what was added and minus what was removed elsewhere since the editing began at `base`. */
-export const mergeHosts = (base: readonly string[], mine: readonly string[], newest: readonly string[]): string[] => [
-  ...mine.filter((h) => newest.includes(h) || !base.includes(h)),
-  ...newest.filter((h) => !base.includes(h) && !mine.includes(h)),
-];
+/** The edited list of excluded sites as typed, plus what was added and minus what was removed elsewhere since the editing began at `base`. */
+export const mergeHosts = (base: readonly string[], mine: readonly string[], newest: readonly string[]): string[] => {
+  const sites = toSites(mine);
+  return [
+    ...sites.filter((h) => newest.includes(h) || !base.includes(h)),
+    ...newest.filter((h) => !base.includes(h) && !sites.includes(h)),
+  ];
+};
 
 function onSettingsChanged(cb: (s: Settings) => void): () => void {
   const l = (changes: Record<string, { newValue?: unknown }>, area: string) => {

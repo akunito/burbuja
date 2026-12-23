@@ -2,6 +2,7 @@
 # Runs tests/e2e/*.py against the host's Zen (or $BROWSER_BIN) headless, inside a container.
 # `scripts/e2e migration`: the signed 0.1.0 updating to this version and on to AMO.
 # Fresh throwaway profile every run: never touches the user's Zen profile.
+# E2E_MODULE: another driver in the same container (tests.e2e.closed, in the gate).
 # E2E_ENGINES: replay (default; recorded replies, tests/e2e/engines_mock.py) | live (real Google/Bing) |
 # record (live, and saves the replies into tests/e2e/fixtures/engines.json).
 set -euo pipefail
@@ -14,7 +15,7 @@ BIN="${BROWSER_BIN:-$(readlink -f "$(dirname "$W")/.zen-beta-wrapped")}"
 LIBS="$(grep -a -o "^LD_LIBRARY_PATH='[^']*'" "$W" | cut -d"'" -f2 | paste -sd: -)"
 docker build -q -t burbuja-e2e tests/e2e >/dev/null
 mkdir -p .output/e2e
-MODULE=tests.e2e.run
+MODULE="${E2E_MODULE:-tests.e2e.run}"
 MIGRATION_HOSTS=""
 if [ "${1:-}" = migration ]; then
   # update path of the self-distributed 0.1.0 to AMO (tests/e2e/migration.py), on the release package
@@ -49,6 +50,6 @@ for h in $MIGRATION_HOSTS; do NET+=(--add-host "$h:127.0.0.2"); done
 [ "${E2E_BLOCK_GOOGLE:-0}" = 1 ] && NET+=(-e E2E_BLOCK_GOOGLE=1)
 # replay never needs the internet: a host missing from the list above fails instead of reaching the real service
 [ "$ENGINES" = replay ] && NET+=(--network none)
-exec docker run --rm --ulimit core=0 "${NET[@]}" -e E2E_UPSTREAM="$UP" -v /nix:/nix:ro -v "${PWD}:/app" -w /app --user 0:0 --memory 4g --cpus 4 --shm-size 1g \
+exec docker run --rm --ulimit core=0 "${NET[@]}" -e E2E_UPSTREAM="$UP" -v /nix:/nix:ro -v "${PWD}:/app" -w /app --user 0:0 --memory 4g --cpus "${E2E_CPUS:-4}" --shm-size 1g \
   -e BROWSER_BIN="$BIN" -e MOZ_HEADLESS=1 -e HOME=/tmp -e LD_LIBRARY_PATH="$LIBS" \
   burbuja-e2e python -u -m "$MODULE" "$@"

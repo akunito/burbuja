@@ -3,7 +3,7 @@ accepts the self-signed cert (acceptInsecureCerts), so the built add-on talks to
 replay: answer from tests/e2e/fixtures/engines.json; a request with no recording is a MISS and fails the run.
 record: forward to the real host (IPs resolved on the host, E2E_UPSTREAM) and save the 2xx replies; any other
 status is a MISS. The cases can make a host fail, hang or answer late, and read what was asked."""
-import base64, hashlib, http.client, json, os, socket, ssl, threading, time
+import base64, hashlib, http.client, json, os, select, socket, ssl, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote_plus
 
@@ -36,6 +36,7 @@ class Mock:
         self.fail: dict[str, int] = {}  # host → status. 503 and 429 also make the add-on leave the engine alone for 60 s
         self.hang: set[str] = set()  # hosts that never answer
         self.late: list[float] = []  # seconds that the next requests wait, one each
+        self.gone: list[str] = []  # hosts of late requests that the add-on gave up before the answer
         self.seen: list[str] = []  # 'METHOD host/path' without the query
         self.full: list[str] = []  # the same requests with their query and body
         self.lock = threading.Lock()
@@ -63,6 +64,8 @@ class Mock:
             h.end_headers()
             return
         time.sleep(wait)
+        if wait and select.select([h.connection], [], [], 0)[0]:  # closed: a browser sends nothing more on it before the answer
+            self.gone.append(host)
         k = key(h.command, host, h.path, body)
         if (h.headers.get('Origin') or '').startswith('moz-extension'):  # src/engines/types.ts ANONYMOUS
             with self.lock:
@@ -110,6 +113,7 @@ class Mock:
         self.fail.clear()
         self.hang.clear()
         self.late.clear()
+        self.gone.clear()
 
     def save(self):
         with open(FIXTURES, 'w', encoding='utf-8') as f:

@@ -36,6 +36,14 @@ def setup(d, ext_id, mock):
     zen.command_page = command_page
     more.MOCK = mock
     more.ext_eval = lambda d, js: d.main_world('(async (browser) => { %s })(chrome)' % js)
+    more.shortcut = lambda d, bar=False: ActionChains(d).key_down(Keys.ALT).key_down(Keys.SHIFT).send_keys('Y').key_up(Keys.SHIFT).key_up(Keys.ALT).perform()
+    def click_twice(d, first, second, gap):
+        zen.click_xy(d, *first)
+        time.sleep(gap / 1000)
+        for t in ('mousePressed', 'mouseReleased'):  # no move before it: that one waits for the page
+            d.cdp('Input.dispatchMouseEvent', {'type': t, 'x': second[0], 'y': second[1], 'button': 'left', 'clickCount': 1})
+    zen.click_twice = click_twice
+    more.ADDRESS_BAR = (False,)  # no such focus over CDP
     more.refuse_saves = refuse_saves
     more.slow_saves = slow_saves
     more.own_errors = lambda d: []  # run.py looks after every case
@@ -58,8 +66,8 @@ def command_page(d, path):
     page = d.current_window_handle
 
     def send(delay=0):
-        d.pipe.send('Runtime.evaluate', {'expression': "setTimeout(async () => { for (const t of await chrome.tabs.query({})) "
-                    "chrome.tabs.sendMessage(t.id, { type: 'command', name: 'translate-selection' }).catch(() => {}); }, %d)" % delay}, ext_session)
+        d.pipe.send('Runtime.evaluate', {'expression': "{ const say = (tab, frameId) => chrome.tabs.sendMessage(tab, { type: 'command', name: 'translate-selection' }, { frameId })"
+                    ".then((f) => { if (f && !frameId) say(tab, f); }, () => {}); setTimeout(async () => { for (const t of await chrome.tabs.query({})) say(t.id, 0); }, %d) }" % delay}, ext_session)
     try:
         d.get(f'{PAGES}/{path}')
         yield send
@@ -871,12 +879,20 @@ def consent_not_from_page(d):
             d.execute_script(js)
             time.sleep(0.2)
             hit = middle(d, q(d, '[data-testid=ask-open]'))
+            away = name in ('tiny', 'under the pointer')  # not where we have put it: the click does nothing, and the bubble goes back there
             d.click_at(*hit)
-            d.click_at(*hit)
+            if not away:
+                d.click_at(*hit)
             time.sleep(0.6)
             assert stored(ext) is None, f'{name}: a consent by a click in the page'
             nothing_sent(f'while the bubble was {name}')
             opened = notices(d)
+            if away:
+                assert not opened, f'{name}: a click on a bubble that the page has moved counts'
+                d.click_at(*middle(d, q(d, '[data-testid=ask-open]')))
+                opened = wait(d, lambda: notices(d), 3, f'{name}: the button is dead')
+                assert stored(ext) is None, f'{name}: a consent by a click in the page'
+                nothing_sent(f'while the bubble was {name}')
             assert name == 'cut away' or len(opened) == 1, f'{name}: {len(opened)} pages of ours'
             for t in opened:
                 d.switch_to.window(t)

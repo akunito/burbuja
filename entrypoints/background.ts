@@ -9,7 +9,7 @@ import { makeDeepL } from '../src/engines/deepl';
 import { googleGtx, googlePa } from '../src/engines/google';
 import type { Engine, EngineId } from '../src/engines/types';
 import { defaultTarget } from '../src/langs';
-import type { CommandMsg, NeedsConsent, ToBackground, TranslateReply, TtsReply } from '../src/messages';
+import type { CommandMsg, LastMsg, NeedsConsent, ToBackground, TranslateReply, TtsReply } from '../src/messages';
 import { CONSENT_KEY, CONSENT_VERSION, DEEPL_KEY, enabledEngines, hasKeyConsent, liveSettings, loadDeepLKey } from '../src/settings';
 import { fetchTts, toBase64 } from '../src/tts';
 
@@ -88,12 +88,22 @@ export default defineBackground(() => {
   const translator = new Translator(engines, () => enabledEngines(live.now!));
   // One in-flight translation per frame: a new request (swap, engine switch, new selection) aborts the previous one.
   const inflight = new Map<string, AbortController>();
+  const voices = new Map<string, AbortController>();
+  /** Tabs whose top frame has no content script of ours (a page of another add-on): the frame the user was in last. */
+  const lone = new Map<number, number>();
 
   browser.runtime.onMessage.addListener((raw: unknown, sender, sendResponse: (r: unknown) => void) => {
     const msg = raw as ToBackground;
-    const key = `${sender.tab?.id ?? -1}:${sender.frameId ?? 0}`;
+    let key = `${sender.tab?.id ?? -1}:${sender.frameId ?? 0}`;
     switch (msg.type) {
+      case 'here': {
+        const tab = sender.tab?.id, frame = sender.frameId;
+        if (tab != null && frame) browser.tabs.sendMessage(tab, { type: 'last', frame } satisfies LastMsg, { frameId: 0 }).then(() => lone.delete(tab), () => lone.set(tab, frame));
+        return false;
+      }
       case 'translate': {
+        // the Test buttons of the options page: each engine has its own
+        if (isOurs(sender)) key += `:${msg.engine}`;
         inflight.get(key)?.abort();
         const ac = new AbortController();
         inflight.set(key, ac);
@@ -108,17 +118,26 @@ export default defineBackground(() => {
         return true;
       }
       case 'cancel':
+        voices.get(key)?.abort();
+        voices.delete(key);
+        if (msg.only) return false;
         inflight.get(key)?.abort();
         inflight.delete(key);
         return false;
       case 'tts': {
+        voices.get(key)?.abort();
+        const ac = new AbortController();
+        voices.set(key, ac);
         // Google's voice only if Google is one of the user's engines; otherwise the content script speaks with the browser's.
         ready().then(async (settings): Promise<TtsReply> => {
           if (import.meta.env.BROWSER !== 'firefox' && (await mustAsk(sender))) return { ok: false, needsConsent: true };
-          const chunks = settings.engines.some((e) => e.enabled && e.id.startsWith('google')) ? await fetchTts(msg.text, msg.lang, AbortSignal.timeout(15_000)) : null;
+          const chunks = settings.engines.some((e) => e.enabled && e.id.startsWith('google')) ? await fetchTts(msg.text, msg.lang, AbortSignal.any([ac.signal, AbortSignal.timeout(15_000)])) : null;
           if (!chunks) return { ok: false };
           return { ok: true, chunks: import.meta.env.BROWSER === 'firefox' ? chunks : chunks.map(toBase64) };
-        }).then(sendResponse, () => sendResponse({ ok: false } satisfies TtsReply));
+        }).catch((): TtsReply => ({ ok: false })).then((r) => {
+          if (voices.get(key) === ac) voices.delete(key);
+          sendResponse(r);
+        });
         return true;
       }
       case 'consent':
@@ -144,6 +163,9 @@ export default defineBackground(() => {
   browser.commands?.onCommand.addListener(async (name) => {
     if (name !== 'translate-selection') return;
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-    if (tab?.id != null) browser.tabs.sendMessage(tab.id, { type: 'command', name } satisfies CommandMsg).catch(() => {});
+    if (tab?.id == null) return;
+    const id = tab.id, msg: CommandMsg = { type: 'command', name };
+    const frameId = await browser.tabs.sendMessage(id, msg, { frameId: 0 }).catch(() => lone.get(id)) as number | undefined;
+    if (frameId) browser.tabs.sendMessage(id, msg, { frameId }).catch(() => {});
   });
 });

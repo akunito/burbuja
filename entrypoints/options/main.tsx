@@ -9,7 +9,7 @@ import type { EngineId } from '../../src/engines/types';
 import { ENGINE_LABEL, errText, t, uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
 import type { AgreedMsg, ToBackground, TranslateReply } from '../../src/messages';
-import { DEEPL_KEY, type Settings, TooLong, editSettings, hasKeyConsent, loadDeepLKey, mergeHosts, normalize, requestKeyConsent } from '../../src/settings';
+import { DEEPL_KEY, type Settings, TooLong, editSettings, hasKeyConsent, loadDeepLKey, mergeHosts, normalize, requestKeyConsent, siteOf } from '../../src/settings';
 import './style.css';
 
 let show: (s: Settings) => void = () => {};
@@ -184,6 +184,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
   const excluded = useDraft(s.excludedHosts.join('\n'), (text, base) => save((x) => ({ excludedHosts: mergeHosts(lines(base), lines(text), x.excludedHosts) })));
   // after the two fields, whose own pagehide listeners save what is typed there
   useEffect(() => { addEventListener('pagehide', editor.flush); return () => removeEventListener('pagehide', editor.flush); }, []);
+  const noSites = s.excludedHosts.filter((h) => !siteOf(h));
   const alert = problem ?? excluded.problem ?? max.problem;
   const test = async (id: EngineId) => {
     setTests((x) => ({ ...x, [id]: { busy: true } }));
@@ -284,7 +285,8 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
         </div>
         <div class="row col">
           <label for="excl">{t('optExcluded')}</label>
-          <textarea id="excl" spellcheck={false} placeholder="example.com" aria-invalid={!!excluded.problem} {...excluded.field} />
+          <textarea id="excl" spellcheck={false} placeholder="example.com" aria-invalid={!!excluded.problem || noSites.length > 0} {...excluded.field} />
+          {noSites.length > 0 && <p class="help bad" id="excl-bad" role="alert">{t('optNoSites', noSites.join(' · '))}</p>}
         </div>
       </section>
 
