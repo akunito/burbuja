@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# The Chrome Web Store package of the version in package.json. Uploads nothing: docs/chrome-listing.md says what is by hand.
+# --dry-run: build and zip twice, check the zipped files (scripts/release-chrome.mjs), then load exactly those in the host's
+#            headless Brave (tests/e2e_chrome/package.py). BRAVE_BIN as in scripts/e2e-chrome. Run scripts/gate --full first.
+# --self-test: the same, plus one broken copy of the package per check, with the message each one gives.
+set -euo pipefail
+unset $(git rev-parse --local-env-vars 2>/dev/null)  # under a git hook GIT_DIR & co. point at the real repo
+cd "$(dirname "$0")/.."
+case "$*" in
+  --dry-run|--self-test) ;;
+  '') echo "release-chrome: the store has no way to create an item but its dashboard: the first upload is by hand, see docs/chrome-listing.md. Make and check the zip with scripts/release-chrome --dry-run" >&2; exit 1 ;;
+  *) echo "usage: scripts/release-chrome --dry-run | --self-test" >&2; exit 2 ;;
+esac
+[ -z "${WXT_E2E:-}" ] || { echo "release-chrome: WXT_E2E is set: that build has an open shadow root and marks that pages can see. Unset it" >&2; exit 1; }
+DIRTY="$(git status --porcelain)"
+[ -z "$DIRTY" ] || echo "release-chrome: WARNING: the tree is not clean, this zip is not the one of $(git rev-parse --short HEAD). Do not upload it" >&2
+NPM_BIN=node ./scripts/npm scripts/release-chrome.mjs "$@"
+E2E_NO_BUILD=1 E2E_ENGINES=replay E2E_BLOCK_GOOGLE=0 E2E_MODULE=tests.e2e_chrome.package ./scripts/e2e-chrome

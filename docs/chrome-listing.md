@@ -4,12 +4,15 @@ Everything the Chrome Web Store needs for Burbuja, which Brave and the other Chr
 
 ## Before the first submission
 
-The listing must be true for the package that is uploaded. `scripts/gate` checks the summary, the permissions, the shortcut, the minimum version and that the notice is in the build.
+The listing must be true for the package that is uploaded. `scripts/gate` checks the summary, the permissions, the shortcut, the minimum version and that the notice is in the build; `scripts/release-chrome --dry-run` checks them again, and more, in the zip itself.
 
 - [x] **Notice before the first translation.** Firefox shows at install that the selected text is shared; Chrome does not, so the bubble does. See [Consent](#consent).
 - [x] **`minimum_chrome_version`** is 124. The code needs Chrome 116 (`AbortSignal.any`) and reports timeouts correctly from 124.
 - [x] **Summary.** It comes from `extDescription` in the package, not from the dashboard; the texts are below.
-- [ ] **Images.** The pictures in `docs/screenshots/` do not have the sizes that Chrome accepts.
+- [x] **Images.** In [`chrome-store/`](chrome-store/), made by `scripts/store-images`; see [Images](#images).
+- [x] **Package.** `scripts/release-chrome --dry-run` makes the zip, checks it and loads it in Brave without a warning or an error (measured on Brave 159, Linux).
+- [ ] **Final zip.** Run it again on the tagged commit with a clean tree, after `scripts/gate --full`: it warns when the tree is not clean, and that zip must not be uploaded.
+- [ ] **Public `main`** has this version of the privacy policy.
 
 The Chrome build uses Alt+Shift+Y, not Alt+Shift+T: that one is [Chrome's own shortcut to the toolbar](https://support.google.com/chrome/answer/157179), and an extension that suggests it is installed with no shortcut at all (measured on Brave 159, Linux). The package must say Alt+Shift+Y, or the texts below are wrong.
 
@@ -29,7 +32,10 @@ Only the owner can do these: they need the account, money or a legal statement.
 
 ## Scriptable
 
-- **The package**: `./scripts/npx wxt zip -b chrome` writes `.output/burbuja-<version>-chrome.zip` with `manifest.json` in its root. Run `scripts/gate` first. There is no release script for Chrome yet.
+- **The package**: `scripts/release-chrome --dry-run` writes `.output/burbuja-<version>-chrome.zip` and prints its size and sha256. It builds twice and compares the two file by file, then unzips the package and checks: Manifest V3 ([required for new items](https://developer.chrome.com/docs/webstore/best-practices)), the version, the minimum Chrome version, the permissions and hosts, the shortcut, the lengths of name and summary in each language, the summary against this page, the hosts against both languages of the privacy policy, that every file the manifest names is there and that nothing else is (sources, maps, tests), no `key`, `update_url` or `browser_specific_settings`, and that it is not a `WXT_E2E` build. Last, it loads the zip's files in the host's headless Brave: no manifest warning or error, the shortcut assigned, and one translation from the shortcut through the notice.
+- **The checks themselves**: `scripts/release-chrome --self-test` does the same and also breaks a copy of the package once per check, printing the message each one gives.
+- **No upload mode**: without an option the script says that the first upload is by hand and fails.
+- **The images**: `scripts/store-images`.
 - **Later versions**: the [Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api) uploads a package, submits it, reads the review status and cancels a submission. It needs a Google Cloud project with the API enabled and either an OAuth client or a [service account](https://developer.chrome.com/docs/webstore/service-accounts) added in the dashboard (one per publisher).
 - **Not through the API**: creating the item. The guide has no call for the listing texts, the images, the privacy answers or the visibility either; after changing the visibility in the dashboard, that version has to be published by hand once.
 
@@ -39,7 +45,7 @@ Only the owner can do these: they need the account, money or a legal statement.
 |---|---|---|
 | Name | Burbuja, from `extName` in the package | [75 characters](https://developer.chrome.com/docs/extensions/reference/manifest/name) |
 | Summary | from `extDescription` in the package, below | [132 characters](https://developer.chrome.com/docs/extensions/reference/manifest/description), plain text |
-| Description | below, once per language | plain text; 16,000 characters *(not confirmed)* |
+| Description | below, once per language | plain text; 16,000 characters *(not confirmed: none of the 89 store pages in Google's [index](https://developer.chrome.com/docs/webstore/llms.txt) gives a limit, 2026-12-23; the field in the dashboard will tell)*. The longest below has 2,626 |
 | Category | Tools (the one Simple Translate uses) | one |
 | Languages | English and Spanish; Polish is in the package too, so the dashboard will offer it: its [summary](#polski) comes from the package, for the description use the English text if it insists | [the `_locales` of the package](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) |
 | Homepage | https://github.com/akunito/burbuja | |
@@ -141,22 +147,30 @@ Zaznacz tekst i przeczytaj tłumaczenie w dymku. Tekst trafia do Google, Bing lu
 
 ## Images
 
-| Image | Exact size | State |
+All in [`chrome-store/`](chrome-store/), made by `scripts/store-images`: the Chrome build in headless Brave on the made-up articles of `tests/e2e_chrome/store`. Run it again after a change in the bubble or the options, and look at every picture; the same tree and the same Brave give the same files.
+
+| Image | Exact size | File |
 |---|---|---|
-| Store icon | [128×128 PNG: artwork 96×96 and 16 transparent pixels on each side](https://developer.chrome.com/docs/webstore/images) | to make from `assets-src/icon.svg`; `public/icon/128.png` fills the whole square |
-| Screenshots | [1280×800 (or 640×400), 1 to 5, square corners, no padding](https://developer.chrome.com/docs/webstore/images) | to take again with the Chrome build |
-| Small promo tile | 440×280, PNG or JPEG, optional; items without it are listed after those that have it | to make: icon and bubble, no text, no Google brand |
+| Store icon | [128×128 PNG: artwork 96×96 and 16 transparent pixels on each side](https://developer.chrome.com/docs/webstore/images), to work on light and dark | `store-icon-128.png`, from `assets-src/icon.svg` |
+| Screenshots | [1280×800 (or 640×400), 1 to 5, square corners, no padding](https://developer.chrome.com/docs/webstore/images) | `en-1-….png` to `en-5-….png`, and `es-…` for Spanish; 24-bit PNG without alpha |
+| Small promo tile | 440×280, PNG or JPEG, optional; items without it are listed after those that have it | `promo-small-440x280.png`: icon and bubble, no brand of others |
 | Marquee | 1400×560, optional | not needed |
 
-Screenshots, in this order. They are reduced to 640×400 in the store, so zoom the page in. The page behind is the made-up article of the test suite; no logos of other companies. English and Spanish can each have their own set.
+The icon in the package, `public/icon/128.png`, still fills the whole square; the [same page](https://developer.chrome.com/docs/webstore/images) asks for the 16 transparent pixels there too.
 
-1. The bubble over a selected paragraph, dark theme — *Select text and read the translation in a bubble.* / *Selecciona texto y lee la traducción en una burbuja.*
-2. A single word with its dictionary meanings — *A single word also shows its dictionary meanings.* / *Una sola palabra muestra también sus acepciones de diccionario.*
-3. The engine menu open — *See which engine answered and switch to another one.* / *Mira qué motor ha respondido y cambia a otro.*
-4. The light theme — *Dark, light or system theme.* / *Tema oscuro, claro o del sistema.*
-5. The options page, languages and engines — *Languages and engines: enable, order and test them.* / *Idiomas y motores: actívalos, ordénalos y pruébalos.*
+[Screenshots can differ per language, the promo tile cannot](https://developer.chrome.com/docs/webstore/cws-dashboard-listing): choose the language at the top of the page and drop them in *Localized screenshots*. For Polish use the English ones. The promo tile is [reviewed on its own](https://developer.chrome.com/docs/webstore/images), within a week.
 
-The dashboard documentation shows no caption field: the sentences are for the picture itself, if any text is wanted there.
+Upload them in this order. They are reduced to 640×400 in the store, where the bubble's text is still at its normal size.
+
+1. `1-bubble`: the bubble over a selected sentence, dark theme — *Select text and read the translation in a bubble.* / *Selecciona texto y lee la traducción en una burbuja.*
+2. `2-dictionary`: a single word with its dictionary meanings — *A single word also shows its dictionary meanings.* / *Una sola palabra muestra también sus acepciones de diccionario.*
+3. `3-engines`: the engine menu open — *See which engine answered and switch to another one.* / *Mira qué motor ha respondido y cambia a otro.*
+4. `4-light`: the light theme — *Dark, light or system theme.* / *Tema oscuro, claro o del sistema.*
+5. `5-options`: the options page, languages and engines — *Languages and engines: enable, order and test them.* / *Idiomas y motores: actívalos, ordénalos y pruébalos.*
+
+The dashboard documentation shows no caption field: the sentences are for the picture itself, if any text is wanted there. The pictures have none.
+
+The translations in them are recorded replies of the engines, never written by hand. None of the recordings goes into English, so the English set shows an English interface that translates into Spanish. Pictures that translate into English need new recordings first: a case with those texts and `E2E_ENGINES=record ./scripts/e2e`.
 
 ## Privacy tab
 
@@ -254,7 +268,7 @@ The review takes [a few days, at times some weeks](https://developer.chrome.com/
 ## Updates
 
 1. Same commit, tag and version as Firefox; the version must be [higher than the last one uploaded](https://developer.chrome.com/docs/webstore/update). Pushing the tag submits to addons.mozilla.org, never to Chrome.
-2. Build the zip, load exactly those files in Chrome and Brave, then upload it: dashboard → *Package* → *Upload new package*, or the API.
+2. `scripts/release-chrome --dry-run` makes the zip and loads it in Brave; load the same files in Chrome too, then upload it: dashboard → *Package* → *Upload new package*, or the API.
 3. Compare the Privacy tab, the description and `privacy-policy.md` with the change. A new host or data type goes into all of them and the manifest together, and users must be [told prominently](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements).
 4. Submit. Every update is reviewed; users keep the old version meanwhile. A new permission that shows a warning [disables the extension](https://developer.chrome.com/docs/extensions/develop/concepts/permission-warnings) until the user accepts it.
 5. A bad release: [roll back](https://developer.chrome.com/docs/webstore/rollback) in the dashboard. It publishes the previous version again under a new number, without a review.

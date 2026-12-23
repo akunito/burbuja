@@ -106,12 +106,18 @@ export function dataDeclared(m, background, options, policy) {
   if (optional.includes('authenticationInfo') && !(/permissions\.getAll/.test(background) && /permissions\.request/.test(options))) {
     out.push('authenticationInfo is optional but the build does not ask for it (options: permissions.request) or check it (background: permissions.getAll) — see hasKeyConsent in src/settings.ts');
   }
+  return [...out, ...hostsDeclared(m.permissions, background, policy)];
+}
+
+/** Hosts allowed by the manifest vs the ones in the built background, and vs both languages of the privacy policy. */
+export function hostsDeclared(permissions, background, policy) {
+  const out = [];
   const [en, es = ''] = policy.split('\n## Español');
   const sentTo = new Set([...background.matchAll(/https:\/\/([a-z0-9.-]+)/g)].map((x) => x[1]));
-  const allowed = new Set((m.permissions ?? []).flatMap((p) => /^https:\/\/([^/]+)\//.exec(p)?.[1] ?? []));
+  const allowed = new Set((permissions ?? []).flatMap((p) => /^https:\/\/([^/]+)\//.exec(p)?.[1] ?? []));
   for (const h of sentTo) if (!allowed.has(h)) out.push(`background: ${h} is not in host_permissions — add it in wxt.config.ts and to docs/privacy-policy.md, or remove the request`);
   for (const h of allowed) {
-    if (!sentTo.has(h)) out.push(`manifest: host permission ${h} is unused — AMO wants only the needed ones, drop it from wxt.config.ts`);
+    if (!sentTo.has(h)) out.push(`manifest: host permission ${h} is unused — the stores want only the needed ones, drop it from wxt.config.ts`);
     for (const [lang, text] of [['English', en], ['Spanish', es]]) if (!text.includes(h)) out.push(`docs/privacy-policy.md: the ${lang} text does not name ${h}`);
   }
   return out;
@@ -269,7 +275,8 @@ function selfTest() {
   console.log(`checks self-test: ${cases.length} cases ok`);
 }
 
-if (process.argv[2] === '--self-test') selfTest();
+if (!import.meta.main) { /* scripts/release-chrome.mjs uses the rules on the zipped package */ }
+else if (process.argv[2] === '--self-test') selfTest();
 else {
   const v = run();
   for (const m of v) console.error(`RULE ${m}`);
