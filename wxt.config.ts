@@ -48,6 +48,7 @@ export default defineConfig({
             },
           },
         }
-      : {}),
+      : // AbortSignal.any: 116. AbortSignal.timeout ends with a TimeoutError, not an AbortError, from 124 (src/engines/types.ts).
+        { minimum_chrome_version: '124' }),
   }),
 });

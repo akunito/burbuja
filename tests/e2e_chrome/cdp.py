@@ -157,7 +157,7 @@ class Pipe:
 class Brave(WebDriver):
     """The WebDriver commands the cases use, over CDP. Selenium's elements, Select and ActionChains sit on top unchanged."""
 
-    def __init__(self, binary, args=(), preferences=None, log=None, width=1280, height=900):
+    def __init__(self, binary, args=(), preferences=None, log=None, width=1280, height=900, env=None):
         # WebDriver.__init__ would start an HTTP session: only what its helpers read is set here
         self._web_element_cls = WebElement
         self.locator_converter = LocatorConverter()
@@ -172,7 +172,7 @@ class Brave(WebDriver):
         self.log = open(log, 'wb') if log else subprocess.DEVNULL
         self.pipe = Pipe([binary, '--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', f'--user-data-dir={self.profile}',
                           '--no-sandbox', '--no-first-run', '--no-default-browser-check', '--password-store=basic', f'--window-size={width},{height}', *args, 'about:blank'],
-                         os.environ.copy(), self.log)
+                         os.environ | (env or {}), self.log)
         self.page_timeout = 30
         self.scripts_ready = None  # called after each load; run.py waits for the content script there
         self.sessions: dict[str, str] = {}
@@ -380,8 +380,8 @@ class Brave(WebDriver):
     def _click(self, el):
         if self.js('return arguments[0].localName', el) == 'option':
             return self.js('__e2e.pick(arguments[0])', el)
-        # Two frames first: a person clicks what is painted. Without this 4 of 10 clicks on the engine chip came between
-        # Preact's render and its passive effects, which then closed the menu the click had opened (App.tsx, setMenu in useEffect).
+        # Two frames first: a person clicks what is painted. A click between Preact's render and its passive effects has its
+        # own case, engine_menu_at_once.
         self.js('const done = arguments[0]; requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))', asynchronous=True)
         p = self.js('return __e2e.point(arguments[0])', el)
         if not p:

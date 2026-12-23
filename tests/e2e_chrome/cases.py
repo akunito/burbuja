@@ -1,5 +1,6 @@
 """Chrome-only cases, and the few helpers of tests/e2e/cases.py that need the browser's own API there."""
 import contextlib
+import json
 import re
 import time
 import tests.e2e.cases as zen
@@ -7,7 +8,7 @@ from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import Select
-from tests.e2e.cases import PAGES, open_panel, opt, q, select_paragraph, set_deepl_key, set_select, wait, wait_result
+from tests.e2e.cases import PAGES, close_bubble, covered, open_panel, opt, q, select_paragraph, set_deepl_key, set_select, wait, wait_result
 
 OUT = zen.OUT = '/app/.output/e2e-chrome'
 EXT_ID = ''
@@ -15,7 +16,8 @@ MOCK = None
 
 # Chrome has no data-collection consent: the key is saved without a prompt (deepl_key below)
 FIREFOX_ONLY = {'options_deepl_consent', 'deepl_first_without_consent'}
-OWN = ['shields', 'strict_csp', 'copy_on_http', 'shortcut_key', 'listen_fallback', 'deepl_key', 'sw_stopped', 'sw_stopped_settings', 'sw_stopped_deepl', 'sw_stopped_listen']
+CONSENT = ['consent_button', 'consent_refused', 'consent_other_tab', 'consent_by_keyboard', 'consent_worker_stopped', 'consent_listen', 'consent_not_for_test', 'consent_looks']
+OWN = ['shields', 'strict_csp', 'copy_on_http', 'shortcut_key', 'listen_fallback', 'deepl_key', 'key_hidden_from_pages', 'sw_stopped', 'sw_stopped_settings', 'sw_stopped_deepl', 'sw_stopped_listen', *CONSENT, 'updated_under_open_page']
 ALL = [n for n in zen.ALL if n not in FIREFOX_ONLY] + OWN
 BLOCKED = zen.BLOCKED
 ERRORS_EXPECTED: set[str] = set()
@@ -31,6 +33,7 @@ def setup(d, ext_id, mock):
     zen.goto_options = goto_options
     zen.hidpi = lambda d, on: d.set_window_size(1280, 900)
     zen.command_page = command_page
+    zen.set_storage = lambda d, area, values: d.main_world(f'chrome.storage.{area}.set({json.dumps(values)})')
 
 
 def goto_options(d):
@@ -207,6 +210,37 @@ def deepl_key(d):
     assert not deepl_result(d), 'DeepL key still used after it was removed'
 
 
+def in_content_script(d, expression):
+    """In the world of the add-on's own content script in the current page."""
+    with d.pipe.cond:
+        worlds = [e['params']['context'] for e in d.pipe.events if e['method'] == 'Runtime.executionContextCreated' and e.get('sessionId') == d.session]
+    ctx = [c['id'] for c in worlds if c['origin'] == f'chrome-extension://{EXT_ID}'][-1]
+    r = d.cdp('Runtime.evaluate', {'expression': expression, 'contextId': ctx, 'returnByValue': True, 'awaitPromise': True})
+    return r['result'].get('value')
+
+
+def key_hidden_from_pages(d):
+    """Content scripts share a process with the page: they get no access to storage.local, where the DeepL key is. Asked again
+    with the worker stopped and with a fresh one."""
+    read = "chrome.storage.local.get(null).then((v) => 'read ' + JSON.stringify(v), (e) => 'refused: ' + e.message)"
+    goto_options(d)
+    d.main_world("chrome.storage.local.set({ deeplKey: 'e2e-key:fx' })")
+    try:
+        d.get(f'{PAGES}/basic.html')
+        got = [in_content_script(d, read)]
+        assert in_content_script(d, "chrome.storage.sync.get(null).then(() => 'ok')") == 'ok', 'the settings must stay readable'
+        stop_worker(d)
+        got.append(in_content_script(d, read))
+        open_panel(d, 'pl')
+        assert workers(d)
+        got.append(in_content_script(d, read))
+        assert all(g.startswith('refused: ') for g in got), got
+        print(f'   {got[0]}')
+    finally:
+        goto_options(d)
+        d.main_world("chrome.storage.local.remove('deeplKey')")
+
+
 def workers(d):
     return [t['targetId'] for t in d.targets('service_worker') if EXT_ID in t['url']]
 
@@ -301,9 +335,252 @@ def sw_stopped_listen(d):
     assert_played(d)
 
 
+# --- the data notice before the first translation. The run gives the consent once (run.py); these cases take it away first.
+
+@contextlib.contextmanager
+def without_consent(d):
+    """The options page in the first tab, the case in a second one. Yields ext(js), which runs in the options page: the pages
+    have no chrome.storage. Also empties the log of requests, and
+    stops the worker: an answer from its cache would be no request. The consent is back afterwards, for the other cases."""
+    goto_options(d)
+    ext_session = d.session
+
+    def ext(js):
+        return d.pipe.send('Runtime.evaluate', {'expression': js, 'returnByValue': True, 'awaitPromise': True}, ext_session)['result'].get('value')
+    ext("chrome.storage.local.remove('consent')")
+    stop_worker(d)
+    MOCK.seen.clear()
+    MOCK.full.clear()
+    d.switch_to.new_window('tab')
+    try:
+        yield ext
+    finally:
+        d.reset()
+        goto_options(d)
+        d.main_world('chrome.storage.local.set({ consent: 1 })')
+
+
+def notice(d):
+    return q(d, '[data-testid=notice]')
+
+
+def ask_by_icon(d, el_id='pl'):
+    select_paragraph(d, el_id)
+    wait(d, lambda: q(d, '[data-testid=icon]'), msg='icon did not appear').click()
+
+
+def wait_notice(d):
+    n = wait(d, lambda: notice(d), 3, 'no data notice')
+    assert q(d, '[data-testid=out]') is None, 'a translation next to the notice'
+    return n
+
+
+def stored(ext):
+    return ext("chrome.storage.local.get('consent')").get('consent')
+
+
+def nothing_sent(when):
+    time.sleep(0.3)
+    assert not MOCK.full, f'sent {when}: {MOCK.full}'
+
+
+def consent_button(d):
+    """Nothing leaves before the button, whatever else is pressed; then the pending translation and nothing more."""
+    with without_consent(d) as ext:
+        d.get(f'{PAGES}/basic.html')
+        ask_by_icon(d)
+        n = wait_notice(d)
+        for word in ('Google', 'Microsoft Bing', 'DeepL', 'your own key', 'Listen', 'developer receives nothing'):
+            assert word in n.text, f'{word!r} is not in the notice: {n.text}'
+        a = n.find_element(By.CSS_SELECTOR, 'a')
+        assert a.get_attribute('href') == 'https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md'
+        assert 'noreferrer' in a.get_attribute('rel'), 'the link tells GitHub the address of the page'
+        assert d.execute_script('return getSelection().toString().trim()') == 'Dzień dobry, jak się masz dzisiaj?', 'page selection lost'
+        nothing_sent('by the icon')
+        for menu, code in (('from', 'cs'), ('to', 'fr')):
+            Select(q(d, f'[data-testid={menu}]')).select_by_value(code)
+            wait_notice(d)
+        assert not q(d, '[data-testid=listen]').is_enabled() and not q(d, '[data-testid=copy]').is_enabled()
+        q(d, '[data-testid=swap]').click()
+        wait_notice(d)
+        nothing_sent('by a language change or swap')
+        Select(q(d, '[data-testid=from]')).select_by_value('auto')
+        wait_notice(d)
+        assert stored(ext) is None
+        d.execute_script("const b = arguments[0]; b.click(); b.click()", q(d, '[data-testid=agree]'))  # a double click asks once
+        wait_result(d)
+        assert notice(d) is None, 'the notice is still there'
+        time.sleep(0.3)
+        assert len(MOCK.full) == 1 and 'source_language=auto' in MOCK.full[0] and 'target_language=fr' in MOCK.full[0], MOCK.full
+        assert stored(ext) == 1 and 'consent' not in str(ext('chrome.storage.sync.get(null)'))
+        close_bubble(d)
+        assert 'cómo' in open_panel(d, 'pl').text.lower()  # no second notice
+        d.get(f'{PAGES}/basic.html')
+        assert 'cómo' in open_panel(d, 'pl').text.lower()
+
+
+def consent_refused(d):
+    """Not now, Esc and a click outside: nothing sent, nothing stored, and the next time it asks again."""
+    with without_consent(d) as ext:
+        d.get(f'{PAGES}/basic.html')
+        for how, act in (('Not now', lambda: q(d, '[data-testid=not-now]').click()), ('Esc', lambda: ActionChains(d).send_keys(Keys.ESCAPE).perform()),
+                         ('a click outside', lambda: d.click_at(10, 500))):
+            ask_by_icon(d)
+            wait_notice(d)
+            act()
+            wait(d, lambda: q(d, '[data-testid=panel]') is None, 2, f'{how} does not close')
+            nothing_sent(f'after {how}')
+            assert stored(ext) is None, f'{how} stored a consent'
+        ask_by_icon(d)
+        wait_notice(d)
+
+
+def consent_other_tab(d):
+    """Both tabs are open before the consent, one of them with the notice on screen."""
+    with without_consent(d):
+        first = d.current_window_handle
+        d.get(f'{PAGES}/basic.html')
+        ask_by_icon(d)
+        wait_notice(d)
+        d.switch_to.new_window('tab')
+        d.get(f'{PAGES}/basic.html')
+        ask_by_icon(d)
+        wait_notice(d)
+        nothing_sent('from a second tab')
+        q(d, '[data-testid=agree]').click()
+        wait_result(d)
+        assert len(MOCK.full) == 1, f'the other tab sent something too: {MOCK.full}'
+        d.switch_to.window(first)
+        wait_notice(d)
+        close_bubble(d)
+        open_panel(d, 'pl')
+
+
+def focused(d):
+    return d.execute_script("""
+        const inner = document.querySelector('burbuja-ui')?.shadowRoot?.activeElement;
+        return inner ? inner.dataset.testid ?? inner.localName : document.activeElement?.id || document.activeElement?.localName;""")
+
+
+def consent_by_keyboard(d):
+    """The shortcut, then Tab and Enter: the text of the notice has the focus, not its button, so Enter alone agrees to nothing.
+    Afterwards the page has its focus back."""
+    def keys(*ks):
+        for k in ks:
+            ActionChains(d).send_keys(k).perform()
+    with without_consent(d):
+        d.get(f'{PAGES}/basic.html')
+        d.execute_script("const f = document.getElementById('field'); f.value = 'house'; f.focus(); f.select()")
+        ActionChains(d).key_down(Keys.ALT).key_down(Keys.SHIFT).send_keys('Y').key_up(Keys.SHIFT).key_up(Keys.ALT).perform()
+        wait_notice(d)
+        wait(d, lambda: focused(d) == 'consent-text', 2, f'focus on {focused(d)}')
+        keys(Keys.ENTER)
+        nothing_sent('by Enter on the text')
+        wait_notice(d)
+        order = []
+        for _ in range(3):
+            keys(Keys.TAB)
+            order.append(focused(d))
+        assert order == ['a', 'agree', 'not-now'], order
+        ring = d.execute_script('return getComputedStyle(arguments[0]).outlineStyle', q(d, '[data-testid=not-now]'))
+        assert ring == 'solid', f'the focused button shows no outline: {ring}'
+        keys(Keys.ENTER)
+        wait(d, lambda: q(d, '[data-testid=panel]') is None, 2, 'Enter on "Not now" does not close')
+        assert focused(d) == 'field', f'focus on {focused(d)} after closing'
+        nothing_sent('after "Not now"')
+        ActionChains(d).key_down(Keys.ALT).key_down(Keys.SHIFT).send_keys('Y').key_up(Keys.SHIFT).key_up(Keys.ALT).perform()
+        wait_notice(d)
+        wait(d, lambda: focused(d) == 'consent-text', 2, 'no focus the second time')
+        keys(Keys.TAB, Keys.TAB, Keys.ENTER)
+        assert wait_result(d).text.strip().lower() == 'casa'
+        got = d.execute_script('const a = document.activeElement; return [a.id, a.selectionStart, a.selectionEnd]')
+        assert got == ['field', 0, 5], f'the field lost its focus or selection: {got}'
+
+
+def consent_worker_stopped(d):
+    """The worker stops with the notice open, and again after the button."""
+    with without_consent(d):
+        d.get(f'{PAGES}/basic.html')
+        ask_by_icon(d)
+        wait_notice(d)
+        stop_worker(d)
+        Select(q(d, '[data-testid=to]')).select_by_value('fr')
+        time.sleep(0.5)
+        wait_notice(d)
+        nothing_sent('by a fresh worker')
+        stop_worker(d)
+        q(d, '[data-testid=agree]').click()
+        wait_result(d)
+        assert len(MOCK.full) == 1 and 'target_language=fr' in MOCK.full[0], MOCK.full
+        close_bubble(d)
+        stop_worker(d)
+        open_panel(d, 'pl')
+
+
+def consent_listen(d):
+    """Listen asks too, if the consent is gone by then, and does not fall back to the browser's voice: that can be Google's."""
+    with without_consent(d) as ext:
+        ext('chrome.storage.local.set({ consent: 1 })')
+        d.get(f'{PAGES}/basic.html')
+        open_panel(d, 'pl')
+        ext("chrome.storage.local.remove('consent')")
+        MOCK.full.clear()
+        q(d, '[data-testid=listen]').click()
+        wait_notice(d)
+        nothing_sent('by listen')
+        assert not listening(d) and d.execute_script('return document.documentElement.dataset.burbujaTts ?? null') is None
+        q(d, '[data-testid=agree]').click()
+        assert_played(d)
+        assert len(MOCK.full) == 1 and '/translate_tts' in MOCK.full[0], MOCK.full
+        assert q(d, '[data-testid=out]'), 'the translation is gone'
+
+
+def consent_not_for_test(d):
+    """Test in the options sends a fixed sentence, never the user's text: no consent needed, and none given by it."""
+    with without_consent(d) as ext:
+        zen.options_engine_test(d)
+        assert MOCK.full and all('Good morning, how are you?' in r for r in MOCK.full), MOCK.full
+        assert stored(ext) is None
+
+
+def consent_looks(d):
+    """The notice in every interface language and theme, each language in a browser of its own: whole, without scrolling."""
+    from tests.e2e_chrome.run import driver, load_extension, wait_content_script
+    words = {'en-US': ('Spanish', 'Agree and translate', 'Not now'), 'es': ('Español', 'Aceptar y traducir', 'Ahora no'), 'pl': ('Hiszpański', 'Zgadzam się, przetłumacz', 'Nie teraz')}
+    for lang, labels in words.items():
+        b = driver(log=f'brave-{lang}.log', lang=lang)
+        try:
+            ext = load_extension(b)
+            b.scripts_ready = wait_content_script
+            for theme, bg in (('dark', 'rgb(27, 31, 42)'), ('light', 'rgb(255, 255, 255)')):
+                b.get(f'chrome-extension://{ext}/options.html')
+                b.main_world("chrome.storage.sync.set({ settings: { theme: '%s' } })" % theme)
+                b.get(f'{PAGES}/basic.html')
+                ask_by_icon(b)
+                n = wait_notice(b)
+                time.sleep(0.3)
+                b.save_screenshot(f'{OUT}/notice-{lang[:2]}-{theme}.png')
+                got = (Select(q(b, '[data-testid=to]')).first_selected_option.text, *(x.text for x in n.find_elements(By.CSS_SELECTOR, 'button')))
+                assert got == labels, f'{lang}: {got}'
+                panel = q(b, '[data-testid=panel]')
+                assert b.execute_script('return getComputedStyle(arguments[0]).backgroundColor', panel) == bg
+                bad = b.execute_script("""
+                    const p = arguments[0].getBoundingClientRect(), body = arguments[0].querySelector('.body'), out = [];
+                    if (body.scrollHeight > body.clientHeight || body.scrollWidth > body.clientWidth) out.push(`body scrolls: ${body.scrollWidth}x${body.scrollHeight} in ${body.clientWidth}x${body.clientHeight}`);
+                    for (const e of arguments[1].querySelectorAll('p,a,button')) {
+                      const r = e.getBoundingClientRect();
+                      if (r.left < p.left || r.right > p.right || r.top < p.top || r.bottom > p.bottom || e.scrollWidth > e.clientWidth + 1 && e.localName !== 'a') out.push(e.textContent);
+                    }
+                    return out;""", panel, n)
+                assert not bad, f'{lang} {theme}: does not fit: {bad}'
+                assert not covered(b, panel), f'{lang} {theme}: covered'
+        finally:
+            b.quit()
+
+
 # --- on demand, not in ALL
 
-EXTRA = ['sw_real_idle', 'updated_under_open_page']
+EXTRA = ['sw_real_idle']
 
 
 def sw_real_idle(d):

@@ -3,7 +3,7 @@
     "message": "Burbuja"
   },
   "extDescription": {
-    "message": "Traduce el texto seleccionado en una burbuja. Google con respaldo automático de Bing y DeepL, modo oscuro por defecto."
+    "message": "Selecciona texto y lee su traducción en una burbuja. El texto va a Google, Bing o DeepL, solo cuando lo pides. Sin cuenta."
   },
   "cmdTranslateSelection": {
     "message": "Traducir el texto seleccionado"
@@ -65,6 +65,18 @@
   },
   "uiRetry": {
     "message": "Reintentar"
+  },
+  "uiConsent": {
+    "message": "Para traducir, Burbuja envía el texto que seleccionas a los motores activados en los ajustes: Google, Microsoft Bing y, con tu propia clave, DeepL. Escuchar usa también la voz de Google. El desarrollador no recibe nada."
+  },
+  "uiAgree": {
+    "message": "Aceptar y traducir"
+  },
+  "uiNotNow": {
+    "message": "Ahora no"
+  },
+  "uiPrivacyPolicy": {
+    "message": "Política de privacidad"
   },
   "uiTryAll": {
     "message": "Probar otros motores"

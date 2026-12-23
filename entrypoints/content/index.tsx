@@ -15,6 +15,7 @@ import { hostExcluded, pickSelection, type Picked } from '../../src/selection';
 import { type Settings, enabledEngines, liveSettings } from '../../src/settings';
 import { type Actions, App, type ViewState } from './App';
 import css from './bubble.css?inline';
+import noticeCss from './notice.css?inline';
 
 const ICON_SIZE = 28;
 const ICON_TTL_MS = 4000;
@@ -22,7 +23,8 @@ const ICON_TTL_MS = 4000;
 const SHADOW_MODE = import.meta.env.WXT_E2E === '1' ? 'open' : 'closed';
 
 const mark = (k: string, v: string) => { if (import.meta.env.WXT_E2E === '1') document.documentElement.dataset[k] = v; };
-const send = <R,>(m: ToBackground): Promise<R> => browser.runtime.sendMessage(m) as Promise<R>;
+// async: without a background (updated add-on) sendMessage throws instead of rejecting
+const send = async <R,>(m: ToBackground): Promise<R> => (await browser.runtime.sendMessage(m)) as R;
 
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -34,9 +36,18 @@ export default defineContentScript({
     if (import.meta.env.WXT_E2E === '1') document.documentElement.dataset.burbuja = 'loaded';
     // An open bubble follows theme, dictionary and engine menu; its text and languages stay as they are, nothing is sent again.
     // The menu must follow: it asks for an engine by name, which the background answers also with one that is switched off.
-    const settings = liveSettings((s) => {
+    const iconAllowed = (s: Settings) => s.trigger === 'icon' && !hostExcluded(location.hostname, s.excludedHosts);
+    const changed = (s: Settings) => {
       if (view.panel) view.panel.enginesEnabled = enabledEngines(s);
-      if (ui) paint();
+      if (view.icon && !iconAllowed(s)) hideIcon();
+      else if (ui) paint();
+    };
+    const settings = liveSettings(changed);
+    // A page in the back/forward cache gets no storage events (measured in Zen).
+    ctx.addEventListener(window, 'pageshow', (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      settings.forget();
+      if (view.panel || view.icon) settings.load().then(changed, () => {});
     });
 
     let ui: ShadowRootContentScriptUi<HTMLElement> | undefined;
@@ -71,7 +82,7 @@ export default defineContentScript({
         anchor: document.documentElement,
         append: 'last',
         mode: SHADOW_MODE,
-        css,
+        css: import.meta.env.BROWSER === 'firefox' ? css : css + noticeCss,
         isolateEvents: true,
         onMount(container) {
           container.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); actions.close(); } });
@@ -82,8 +93,10 @@ export default defineContentScript({
       ui.mount();
     })());
 
+    // ctx.isInvalid: the add-on was updated under an open page. Chrome leaves this script running without a background, where
+    // i18n and messages throw; reading isInvalid then removes the bubble and every listener of ctx.
     const paint = () => {
-      if (!ui?.mounted) return;
+      if (ctx.isInvalid || !ui?.mounted) return;
       const s = settings.now;
       if (s) { view.theme = resolveTheme(s); view.showDict = s.showDict; }
       view.langs = langs();
@@ -106,19 +119,25 @@ export default defineContentScript({
           // stale replies (swap, engine switch, new selection) are dropped here; the background aborts them too
           if (id !== reqId || view.panel !== p) return;
           p.loading = false;
-          p.result = r;
+          if (import.meta.env.BROWSER !== 'firefox' && r.needsConsent) p.refused = () => translate(engine);
+          else {
+            p.refused = undefined;
+            p.result = r;
+          }
           paint();
         }, () => {
           if (id !== reqId || view.panel !== p) return;
           p.loading = false;
+          p.refused = undefined;
           p.result = { ok: false, aborted: false, attempts: [] };
           paint();
         });
     };
 
     const open = async (picked: Picked) => {
+      const s = await settings.load().catch(() => undefined);
+      if (!s) return;
       await ensureUi();
-      const s = await settings.load();
       stopAudio();
       hideIcon();
       view.speaking = false;
@@ -147,14 +166,22 @@ export default defineContentScript({
       },
       useEngine(id) { translate(id); },
       async listen() {
-        const r = view.panel?.result;
+        const p = view.panel;
+        const r = p?.result;
         if (view.speaking) { stopAudio(); view.speaking = false; paint(); return; }
-        if (!r?.ok) return;
+        if (!p || !r?.ok) return;
         primeAudio();
         view.speaking = true;
         paint();
         const reply = await send<TtsReply>({ type: 'tts', text: r.text, lang: r.to }).catch(() => ({ ok: false }) as TtsReply);
         if (!view.speaking) return;
+        // not speakFallback(): the browser's voice may be an online one
+        if (import.meta.env.BROWSER !== 'firefox' && !reply.ok && reply.needsConsent) {
+          view.speaking = false;
+          p.refused = () => { p.loading = false; void actions.listen(); };
+          paint();
+          return;
+        }
         // burbujaTts = the download's outcome, set once per reply (burbujaAudio ends as 'ended' after the speechSynthesis
         // fallback too): chunks:<MP3 chunks>/<chunks>, so a 200 that is not audio (consent page, empty body) shows (BUR-11).
         if (import.meta.env.WXT_E2E === '1') {
@@ -195,20 +222,37 @@ export default defineContentScript({
       },
       close() {
         stopAudio();
+        if (ctx.isInvalid) return;
         view.speaking = false;
         if (view.panel) { reqId++; void send({ type: 'cancel' }).catch(() => {}); }
         view.panel = undefined;
         view.icon = undefined;
         paint();
       },
-      settings() { void send({ type: 'openOptions' }); },
+      agree() {
+        const p = view.panel;
+        const run = p?.refused;
+        if (import.meta.env.BROWSER === 'firefox' || !p || !run) return;
+        const id = ++reqId;
+        p.refused = undefined;  // at once: a double click must not run it twice
+        p.loading = true;
+        paint();
+        send({ type: 'consent' }).then(() => { if (id === reqId && view.panel === p) run(); }, () => {
+          if (id !== reqId || view.panel !== p) return;
+          p.loading = false;
+          p.refused = run;
+          paint();
+        });
+      },
+      settings() { if (!ctx.isInvalid) void send({ type: 'openOptions' }); },
     };
 
     const inOurUi = (e: Event) => !!ui && e.composedPath().includes(ui.shadowHost);
 
     const check = async (px?: number, py?: number) => {
-      const s = await settings.load();
-      if (s.trigger !== 'icon' || hostExcluded(location.hostname, s.excludedHosts)) return;
+      // settings unreadable: no icon, the site may be an excluded one. The next selection reads them again.
+      const s = await settings.load().catch(() => undefined);
+      if (!s || ctx.isInvalid || !iconAllowed(s)) return;
       const picked = pickSelection(document, { ignoreEditable: s.ignoreEditable, maxChars: s.maxChars, host: ui?.shadowHost });
       if (!picked) return;
       if (view.panel && view.panel.text === picked.text) return;
@@ -264,7 +308,7 @@ export default defineContentScript({
         if (hostExcluded(location.hostname, s.excludedHosts)) return;
         const picked = pickSelection(document, { ignoreEditable: false, maxChars: s.maxChars, host: ui?.shadowHost });
         if (picked) void open(picked);
-      });
+      }, () => {});
     });
   },
 });

@@ -16,6 +16,8 @@ export interface PanelState {
   to: string;
   loading: boolean;
   result?: ChainResult;
+  /** Chrome build: the request that the background refused for lack of consent. Set = the data notice is shown. */
+  refused?: () => void;
   enginesEnabled: readonly EngineId[];
 }
 
@@ -40,6 +42,7 @@ export interface Actions {
   copy(): Promise<boolean>;
   close(): void;
   settings(): void;
+  agree(): void;
 }
 
 const I = {
@@ -71,6 +74,27 @@ export function App({ s, a }: { s: ViewState; a: Actions }) {
       )}
       {/* keyed by the anchor object, new in every open(): a reopened bubble forgets where it was dropped and ends a drag in progress */}
       {s.panel && s.anchor && <Panel key={s.anchor} s={s} p={s.panel} anchor={s.anchor} a={a} />}
+    </div>
+  );
+}
+
+/** The text takes the focus, so that it is read out and Tab goes on to its buttons, but Enter alone does not agree. */
+function Notice({ a }: { a: Actions }) {
+  const text = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const el = text.current!;
+    const before = document.activeElement as HTMLElement | null;
+    el.focus({ preventScroll: true });
+    return () => { if ((el.getRootNode() as ShadowRoot).activeElement) before?.focus?.({ preventScroll: true }); };
+  }, []);
+  return (
+    <div class="notice" data-testid="notice">
+      <p ref={text} tabIndex={-1} data-testid="consent-text">{t('uiConsent')}</p>
+      <a class="link" href="https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md" target="_blank" rel="noopener noreferrer">{t('uiPrivacyPolicy')}</a>
+      <div>
+        <button class="agree" data-testid="agree" onClick={a.agree}>{t('uiAgree')}</button>
+        <button data-testid="not-now" onClick={a.close}>{t('uiNotNow')}</button>
+      </div>
     </div>
   );
 }
@@ -111,13 +135,23 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
       moved.current = clampBox(ev.clientX - dx, ev.clientY - dy, el.offsetWidth, el.offsetHeight, innerWidth, innerHeight);
       put();
     };
+    // Where the page stops mousedown before keepSelection, Chromium starts a native drag of the page's selection, and its
+    // pointercancel ends ours. Only while we hold the pointer: when a reopened bubble removes this element,
+    // onlostpointercapture never fires here (measured in Zen and Brave) and the page would lose its own drags for good.
+    const noNativeDrag = (ev: Event) => {
+      if (zone.hasPointerCapture(e.pointerId)) ev.preventDefault();
+      else removeEventListener('dragstart', noNativeDrag, true);
+    };
+    addEventListener('dragstart', noNativeDrag, true);
     // also fires after pointerup and pointercancel
     zone.onlostpointercapture = () => {
+      removeEventListener('dragstart', noNativeDrag, true);
       zone.onpointermove = zone.onlostpointercapture = null;
       zone.classList.remove('dragging');
     };
   };
-  useEffect(() => { setMenu(false); }, [p.loading]);
+  // layout, not passive: a passive effect runs after the paint and would close a menu opened by a click in between
+  useLayoutEffect(() => { setMenu(false); }, [p.loading]);
   useEffect(() => { if (!copied) return; const id = setTimeout(() => setCopied(false), 1200); return () => clearTimeout(id); }, [copied]);
 
   return (
@@ -138,6 +172,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
       </div>
 
       <div class="body" aria-live="polite">
+        {import.meta.env.BROWSER !== 'firefox' && p.refused ? <Notice a={a} /> : <>
         {p.loading && <div class="loading"><span class="spinner" />{t('uiLoading')}</div>}
         {!p.loading && r?.ok && (
           <>
@@ -160,6 +195,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
             {(blocked || (r.attempts.length === 1 && r.attempts[0]!.error === 'not_configured')) && <> <button class="link" onClick={a.settings}>{t('uiSettings')}</button></>}
           </div>
         )}
+        </>}
       </div>
 
       <div class="foot" onPointerDown={drag} onMouseDown={keepSelection}>

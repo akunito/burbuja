@@ -3,7 +3,7 @@
     "message": "Burbuja"
   },
   "extDescription": {
-    "message": "Tłumaczy zaznaczony tekst w dymku. Google z automatycznym przełączeniem na Bing i DeepL, domyślnie ciemny motyw."
+    "message": "Zaznacz tekst i przeczytaj tłumaczenie w dymku. Tekst trafia do Google, Bing lub DeepL, tylko gdy o to poprosisz. Bez konta."
   },
   "cmdTranslateSelection": {
     "message": "Przetłumacz zaznaczony tekst"
@@ -65,6 +65,18 @@
   },
   "uiRetry": {
     "message": "Spróbuj ponownie"
+  },
+  "uiConsent": {
+    "message": "Aby tłumaczyć, Burbuja wysyła zaznaczony tekst do silników włączonych w ustawieniach: Google, Microsoft Bing i, z Twoim kluczem, DeepL. Odsłuch używa też głosu Google. Autor nic nie otrzymuje."
+  },
+  "uiAgree": {
+    "message": "Zgadzam się, przetłumacz"
+  },
+  "uiNotNow": {
+    "message": "Nie teraz"
+  },
+  "uiPrivacyPolicy": {
+    "message": "Polityka prywatności"
   },
   "uiTryAll": {
     "message": "Spróbuj innych silników"

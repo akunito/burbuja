@@ -41,16 +41,23 @@ def wait_content_script(d):
         time.sleep(0.01)
 
 
-def driver(args=(), log='brave.log', updates=False):
+def driver(args=(), log='brave.log', updates=False, lang='en-US'):
     """updates: let Brave fetch its components, so Shields has its block lists (scripts/sites); here there is no network."""
-    # intl.accept_languages: the add-on's default target follows it, as in the Zen run (UI stays English)
+    # intl.accept_languages: the add-on's default target follows it, as in the Zen run. lang: the interface. On Linux
+    # it comes from LANGUAGE; --lang alone changes the add-on's messages but not i18n.getUILanguage()
     prefs = {'intl': {'accept_languages': 'es-ES,es,en', 'selected_languages': 'es-ES,es,en'}}
     offline = [] if updates else ['--disable-background-networking', '--disable-component-update']
-    return Brave(os.environ['BROWSER_BIN'], ['--lang=en-US', '--disable-sync', f'--ignore-certificate-errors-spki-list={SPKI}', *offline, *args], prefs, f'{OUT}/{log}')
+    return Brave(os.environ['BROWSER_BIN'], [f'--lang={lang}', '--disable-sync', f'--ignore-certificate-errors-spki-list={SPKI}', *offline, *args], prefs, f'{OUT}/{log}', env={'LANGUAGE': lang})
 
 
 def load_extension(d):
     return d.cdp('Extensions.loadUnpacked', {'path': EXT}, browser=True)['id']
+
+
+def give_consent(d, ext_id):
+    """What the button of the data notice stores: without it the bubble shows the notice instead of a translation."""
+    d.get(f'chrome-extension://{ext_id}/options.html')
+    d.main_world('chrome.storage.local.set({ consent: 1 })')
 
 
 def our_errors(d):
@@ -82,6 +89,7 @@ def main(names):
     failed = 0
     try:
         cases.setup(d, load_extension(d), mock)
+        give_consent(d, cases.EXT_ID)
         d.scripts_ready = wait_content_script
         print('addon installed:', cases.EXT_ID, '| browser', d.caps['browserVersion'], '| engines', ENGINES, f'| ready in {time.perf_counter()-t:.2f}s')
         for name in names or (cases.BLOCKED if os.environ.get('E2E_BLOCK_GOOGLE') == '1' else cases.ALL):

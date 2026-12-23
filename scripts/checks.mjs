@@ -47,6 +47,41 @@ export function listedManifest(m) {
   return out;
 }
 
+const CHROME_HOSTS = ['https://translate-pa.googleapis.com/*', 'https://translate.googleapis.com/*', 'https://translate.google.com/*', 'https://edge.microsoft.com/*', 'https://api-free.deepl.com/*', 'https://api.deepl.com/*'];
+/** Chrome manifest: what docs/chrome-listing.md justifies and nothing else, and a shortcut that Chrome accepts. */
+export function chromeManifest(m) {
+  const out = [];
+  const same = (what, got = [], want) => {
+    if ([...got].sort().join() !== [...want].sort().join()) out.push(`Chrome manifest: ${what} is [${got}], expected [${want}] — a new one needs a justification in docs/chrome-listing.md, docs/privacy-policy.md and this list; Chrome disables the add-on at the update until the user accepts it`);
+  };
+  same('permissions', m.permissions, ['storage']);
+  same('host_permissions', m.host_permissions, CHROME_HOSTS);
+  same('content script matches', m.content_scripts?.flatMap((c) => c.matches), ['<all_urls>']);
+  for (const k of ['optional_permissions', 'optional_host_permissions', 'externally_connectable', 'web_accessible_resources']) if (m[k]) out.push(`Chrome manifest: ${k} is set — nothing in Burbuja needs it, see docs/chrome-listing.md`);
+  if (m.minimum_chrome_version !== '124') out.push(`Chrome manifest: minimum_chrome_version is ${m.minimum_chrome_version}, expected 124 — AbortSignal.any needs 116, AbortSignal.timeout reports a TimeoutError from 124`);
+  const keys = Object.values(m.commands ?? {}).flatMap((c) => Object.values(c.suggested_key ?? {}));
+  if (!keys.length || keys.includes('Alt+Shift+T')) out.push(`Chrome manifest: the shortcut is ${keys.join() || 'missing'} — Alt+Shift+T is Chrome's own, the command would get no key at all (wxt.config.ts)`);
+  return out;
+}
+
+/** The store's summary comes from the package: extDescription, at most 132 characters, and quoted in the listing. */
+export function summaries(byLocale, listing) {
+  const out = [];
+  for (const [loc, text] of Object.entries(byLocale)) {
+    if (!text || text.length > 132) out.push(`public/_locales/${loc}: extDescription is ${text?.length ?? 0} characters, Chrome allows 1-132`);
+    if (!listing.includes(text)) out.push(`docs/chrome-listing.md: does not quote extDescription of ${loc} word for word — change both`);
+  }
+  return out;
+}
+
+/** The data notice before the first translation is in both halves of the Chrome build; Firefox asks at install and has none of it. */
+export function noticeOnlyInChrome(firefox, chrome) {
+  const out = [];
+  for (const [n, js] of Object.entries(chrome)) if (!js.includes('needsConsent')) out.push(`Chrome ${n}: no consent code — the text would be sent without the notice that docs/chrome-listing.md promises (Consent)`);
+  for (const [n, js] of Object.entries(firefox)) if (/needsConsent|uiConsent/.test(js)) out.push(`Firefox ${n}: has code of Chrome's data notice — put it behind import.meta.env.BROWSER !== 'firefox'`);
+  return out;
+}
+
 // In bundles of others, not requests: a link in a WXT warning, XML namespaces.
 const INERT_HOSTS = new Set(['developer.mozilla.org', 'www.w3.org']);
 /** Only the background talks to the network: a host in the content script or the options page is an undeclared request. */
@@ -150,6 +185,10 @@ function run() {
   v.push(...noHosts(`${dir}/content-scripts/content.js`, readFileSync(`${dir}/content-scripts/content.js`, 'utf8')));
   for (const n of readdirSync(`${dir}/chunks`)) v.push(...noHosts(`${dir}/chunks/${n}`, readFileSync(`${dir}/chunks/${n}`, 'utf8')));
   const manifest = JSON.parse(readFileSync(`${dir}/manifest.json`, 'utf8'));
+  v.push(...chromeManifest(JSON.parse(readFileSync('.output/chrome-mv3/manifest.json', 'utf8'))));
+  v.push(...summaries(Object.fromEntries(readdirSync('public/_locales').map((l) => [l, JSON.parse(readFileSync(`public/_locales/${l}/messages.json`, 'utf8')).extDescription.message])), readFileSync('docs/chrome-listing.md', 'utf8')));
+  const halves = (d) => ({ 'background.js': readFileSync(`.output/${d}/background.js`, 'utf8'), 'content.js': readFileSync(`.output/${d}/content-scripts/content.js`, 'utf8') });
+  v.push(...noticeOnlyInChrome(halves('firefox-mv2'), halves('chrome-mv3')));
   const options = readdirSync(`${dir}/chunks`).map((n) => readFileSync(`${dir}/chunks/${n}`, 'utf8')).join('\n');
   v.push(...listedManifest(manifest), ...dataDeclared(manifest, readFileSync(`${dir}/background.js`, 'utf8'), options, readFileSync('docs/privacy-policy.md', 'utf8')));
   v.push(...amoMetadata(JSON.parse(readFileSync('docs/amo-metadata.json', 'utf8')), readFileSync('docs/amo-listing.md', 'utf8'), JSON.parse(readFileSync('package.json', 'utf8')).version));
@@ -171,6 +210,7 @@ function selfTest() {
   const pol = 'edge.microsoft.com\n## Español\nedge.microsoft.com';
   const ver = (approval_notes, rel = 'Burbuja 1.0.0.') => ({ license: 'MPL-2.0', approval_notes, release_notes: { 'en-US': rel } });
   const meta = (over = {}) => ({ name: { 'en-US': 'N' }, summary: { 'en-US': 'S' }, description: { 'en-US': 'D' }, categories: ['c'], version: ver('Burbuja 1.0.0'), ...over });
+  const cr = (over) => chromeManifest({ permissions: ['storage'], host_permissions: CHROME_HOSTS, content_scripts: [{ matches: ['<all_urls>'] }], minimum_chrome_version: '124', commands: { c: { suggested_key: { default: 'Alt+Shift+Y' } } }, ...over }).length;
   const amo = (over, listing = 'N S D Burbuja 1.0.0') => amoMetadata(meta(over), listing, '1.0.0').length;
   const cases = [
     ['listedManifest bad update_url', listedManifest(gecko({ update_url: 'https://x/u.json' })).length === 1],
@@ -184,6 +224,21 @@ function selfTest() {
     ['dataDeclared bad unused host', dataDeclared(gecko({ data_collection_permissions: { required: ['websiteContent'] } }, ['https://edge.microsoft.com/*', 'https://x.example/*']), bg, '', 'edge.microsoft.com x.example\n## Español\nedge.microsoft.com x.example').length === 1],
     ['dataDeclared bad host missing in one language', dataDeclared(data(['websiteContent']), bg, '', 'edge.microsoft.com edge.microsoft.com\n## Español\n').length === 1],
     ['dataDeclared good', dataDeclared(data(['websiteContent'], ['authenticationInfo']), bgKey, 'b.permissions.request(c)', pol).length === 0],
+    ['chromeManifest good', cr({}) === 0],
+    ['chromeManifest bad extra permission', cr({ permissions: ['storage', 'tabs'] }) === 1],
+    ['chromeManifest bad permission missing', cr({ permissions: undefined }) === 1],
+    ['chromeManifest bad extra host', cr({ host_permissions: [...CHROME_HOSTS, 'https://x.example/*'] }) === 1],
+    ['chromeManifest bad optional host', cr({ optional_host_permissions: ['*://*/*'] }) === 1],
+    ['chromeManifest bad old Chrome', cr({ minimum_chrome_version: undefined }) === 1],
+    ['chromeManifest bad shortcut', cr({ commands: { c: { suggested_key: { default: 'Alt+Shift+T' } } } }) === 1],
+    ['chromeManifest bad shortcut on one system', cr({ commands: { c: { suggested_key: { default: 'Alt+Shift+Y', linux: 'Alt+Shift+T' } } } }) === 1],
+    ['chromeManifest bad no shortcut', cr({ commands: {} }) === 1],
+    ['summaries good', summaries({ en: 'S'.repeat(132) }, 'S'.repeat(132)).length === 0],
+    ['summaries bad long', summaries({ en: 'S'.repeat(133) }, 'S'.repeat(133)).length === 1],
+    ['summaries bad not in the listing', summaries({ en: 'S' }, 'T').length === 1],
+    ['noticeOnlyInChrome good', noticeOnlyInChrome({ b: 'x' }, { b: 'r.needsConsent' }).length === 0],
+    ['noticeOnlyInChrome bad missing', noticeOnlyInChrome({ b: 'x' }, { b: 'x' }).length === 1],
+    ['noticeOnlyInChrome bad in Firefox', noticeOnlyInChrome({ b: 't("uiConsent")' }, { b: 'needsConsent' }).length === 1],
     ['amoMetadata bad long summary', amo({ summary: { 'en-US': 'S'.repeat(251) } }, `N ${'S'.repeat(251)} D Burbuja 1.0.0`) === 1],
     ['amoMetadata bad URL in summary', amo({ summary: { 'en-US': 'https://x' } }, 'N https://x D Burbuja 1.0.0') === 1],
     ['amoMetadata bad HTML', amo({ description: { 'en-US': '<b>D</b>' } }, 'N S <b>D</b> Burbuja 1.0.0') === 1],

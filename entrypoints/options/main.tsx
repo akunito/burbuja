@@ -3,16 +3,36 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { render } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { browser } from 'wxt/browser';
 import type { EngineId } from '../../src/engines/types';
 import { ENGINE_LABEL, errText, t, uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
 import type { TranslateReply } from '../../src/messages';
-import { DEEPL_KEY, type Settings, hasKeyConsent, loadDeepLKey, loadSettings, normalize, requestKeyConsent, saveSettings } from '../../src/settings';
+import { DEEPL_KEY, type Settings, editSettings, hasKeyConsent, loadDeepLKey, mergeHosts, normalize, requestKeyConsent } from '../../src/settings';
 import './style.css';
 
+let show: (s: Settings) => void = () => {};
+const editor = editSettings((s) => show(s));
+
 type TestState = { busy: true } | { busy: false; ok: boolean; text: string };
+
+/**
+ * A text field that saves when it is left. While it is edited it shows the typed text, not the stored value: any render
+ * (a change from another tab, the "Saved" note going away) would put that back in the middle of typing.
+ */
+function useDraft(stored: string, save: (typed: string, base: string) => void) {
+  const [draft, setDraft] = useState<{ text: string; base: string }>();
+  return {
+    value: draft ? draft.text : stored,
+    onInput: (e: { currentTarget: { value: string } }) => setDraft({ text: e.currentTarget.value, base: draft ? draft.base : stored }),
+    // comes before blur, and only if the text is another one
+    onChange: (e: { currentTarget: { value: string } }) => { setDraft(undefined); save(e.currentTarget.value, draft ? draft.base : stored); },
+    onBlur: () => setDraft(undefined),
+  };
+}
+
+const lines = (text: string): string[] => text.split('\n').map((x) => x.trim()).filter(Boolean);
 
 function Options({ initial, initialKey, initialConsent }: { initial: Settings; initialKey: string; initialConsent: boolean }) {
   const [s, setS] = useState(initial);
@@ -37,11 +57,23 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
     clearTimeout(savedTimer.current);
     savedTimer.current = window.setTimeout(() => setSaved(false), 1200);
   };
-  const update = (patch: Partial<Settings>) => {
-    const next = normalize({ ...s, ...patch });
-    setS(next);
-    void saveSettings(next).then(flash);
-  };
+  /** change: from the settings it is given, never from `s`, which is as old as the last render. */
+  const update = (change: (newest: Settings) => Partial<Settings>) => { editor.save(change).then(flash, () => {}); };
+  const savedKeyRef = useRef(savedKey);
+  savedKeyRef.current = savedKey;
+  useLayoutEffect(() => {  // not passive: that one runs after the paint, and a change could come before it
+    show = setS;
+    editor.load().then(setS, () => {});  // the newest known: a change may have come between the first load and this
+    const onKey = (ch: Record<string, { newValue?: unknown }>, area: string) => {
+      if (area !== 'local' || !ch[DEEPL_KEY]) return;
+      const v = typeof ch[DEEPL_KEY].newValue === 'string' ? ch[DEEPL_KEY].newValue : '';
+      setKey((k) => (k === savedKeyRef.current ? v : k));  // typed and not saved yet: stays
+      setSavedKey(v);
+      void hasKeyConsent().then(setConsent);
+    };
+    browser.storage.onChanged.addListener(onKey);
+    return () => browser.storage.onChanged.removeListener(onKey);
+  }, []);
   const saveKey = () => {
     const v = key.trim();
     void (v ? requestKeyConsent() : Promise.resolve(consent)).then(async (ok) => {
@@ -53,13 +85,15 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
       flash();
     });
   };
-  const move = (i: number, d: -1 | 1) => {
-    const e = s.engines.slice();
+  const move = (id: EngineId, d: -1 | 1) => update((x) => {
+    const engines = x.engines.slice();
+    const i = engines.findIndex((e) => e.id === id);
     const j = i + d;
-    if (j < 0 || j >= e.length) return;
-    [e[i], e[j]] = [e[j]!, e[i]!];
-    update({ engines: e });
-  };
+    if (j >= 0 && j < engines.length) [engines[i], engines[j]] = [engines[j]!, engines[i]!];
+    return { engines };
+  });
+  const max = useDraft(String(s.maxChars), (text) => update(() => ({ maxChars: Number(text) })));
+  const excluded = useDraft(s.excludedHosts.join('\n'), (text, base) => update((x) => ({ excludedHosts: mergeHosts(lines(base), lines(text), x.excludedHosts) })));
   const test = async (id: EngineId) => {
     setTests((x) => ({ ...x, [id]: { busy: true } }));
     const to = s.targetLang || browserLang;
@@ -76,14 +110,14 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
         <h2>{t('optLanguages')}</h2>
         <div class="row">
           <label for="target">{t('optTarget')}</label>
-          <select id="target" value={s.targetLang} onChange={(e) => update({ targetLang: e.currentTarget.value })}>
+          <select id="target" value={s.targetLang} onChange={(e) => { const targetLang = e.currentTarget.value; update(() => ({ targetLang })); }}>
             <option value="">{t('optBrowserLang', langName(browserLang, loc))}</option>
             {langs.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
           </select>
         </div>
         <div class="row">
           <label for="second">{t('optSecond')}</label>
-          <select id="second" value={s.secondLang} onChange={(e) => update({ secondLang: e.currentTarget.value })}>
+          <select id="second" value={s.secondLang} onChange={(e) => { const secondLang = e.currentTarget.value; update(() => ({ secondLang })); }}>
             <option value="">{t('optOff')}</option>
             {langs.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
           </select>
@@ -99,10 +133,10 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
             return (
               <li class="engine" key={e.id}>
                 <input type="checkbox" id={`en-${e.id}`} checked={e.enabled} title={t('optEnabled')}
-                  onChange={(ev) => update({ engines: s.engines.map((x) => (x.id === e.id ? { ...x, enabled: ev.currentTarget.checked } : x)) })} />
+                  onChange={(ev) => { const enabled = ev.currentTarget.checked; update((x) => ({ engines: x.engines.map((y) => (y.id === e.id ? { ...y, enabled } : y)) })); }} />
                 <label class="name" for={`en-${e.id}`}>{ENGINE_LABEL[e.id]}</label>
-                <button class="icon-btn" aria-label={t('optUp')} title={t('optUp')} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
-                <button class="icon-btn" aria-label={t('optDown')} title={t('optDown')} disabled={i === s.engines.length - 1} onClick={() => move(i, 1)}>↓</button>
+                <button class="icon-btn" aria-label={t('optUp')} title={t('optUp')} disabled={i === 0} onClick={() => move(e.id, -1)}>↑</button>
+                <button class="icon-btn" aria-label={t('optDown')} title={t('optDown')} disabled={i === s.engines.length - 1} onClick={() => move(e.id, 1)}>↓</button>
                 <button disabled={ts?.busy} onClick={() => void test(e.id)}>{t('optTest')}</button>
                 {ts && !ts.busy && <div class={`result ${ts.ok ? 'ok' : 'bad'}`} role="status">{ts.text}</div>}
               </li>
@@ -128,7 +162,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
           <span>{t('optTheme')}</span>
           <div class="radios" role="radiogroup" aria-label={t('optTheme')}>
             {(['dark', 'light', 'system'] as const).map((th) => (
-              <label key={th}><input type="radio" name="theme" checked={s.theme === th} onChange={() => update({ theme: th })} /> {t(th === 'dark' ? 'optDark' : th === 'light' ? 'optLight' : 'optSystem')}</label>
+              <label key={th}><input type="radio" name="theme" checked={s.theme === th} onChange={() => update(() => ({ theme: th }))} /> {t(th === 'dark' ? 'optDark' : th === 'light' ? 'optLight' : 'optSystem')}</label>
             ))}
           </div>
         </div>
@@ -139,27 +173,26 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
         <div class="row col">
           <span>{t('optTrigger')}</span>
           <div class="radios stack" role="radiogroup" aria-label={t('optTrigger')}>
-            <label><input type="radio" name="trigger" checked={s.trigger === 'icon'} onChange={() => update({ trigger: 'icon' })} /> {t('optTriggerIcon')}</label>
-            <label><input type="radio" name="trigger" checked={s.trigger === 'shortcut'} onChange={() => update({ trigger: 'shortcut' })} /> {t('optTriggerShortcut')}</label>
+            <label><input type="radio" name="trigger" checked={s.trigger === 'icon'} onChange={() => update(() => ({ trigger: 'icon' }))} /> {t('optTriggerIcon')}</label>
+            <label><input type="radio" name="trigger" checked={s.trigger === 'shortcut'} onChange={() => update(() => ({ trigger: 'shortcut' }))} /> {t('optTriggerShortcut')}</label>
           </div>
           <p class="help">{t(import.meta.env.BROWSER === 'firefox' ? 'optShortcutHelp' : 'optShortcutHelpChrome')}</p>
         </div>
         <div class="row">
           <label for="max">{t('optMaxChars')}</label>
-          <input id="max" type="number" min={1} max={50000} step={100} value={s.maxChars} onChange={(e) => update({ maxChars: Number(e.currentTarget.value) })} />
+          <input id="max" type="number" min={1} max={50000} step={100} {...max} />
         </div>
         <div class="row">
           <label for="ign">{t('optIgnoreEditable')}</label>
-          <input id="ign" type="checkbox" checked={s.ignoreEditable} onChange={(e) => update({ ignoreEditable: e.currentTarget.checked })} />
+          <input id="ign" type="checkbox" checked={s.ignoreEditable} onChange={(e) => { const ignoreEditable = e.currentTarget.checked; update(() => ({ ignoreEditable })); }} />
         </div>
         <div class="row">
           <label for="dict">{t('optShowDict')}</label>
-          <input id="dict" type="checkbox" checked={s.showDict} onChange={(e) => update({ showDict: e.currentTarget.checked })} />
+          <input id="dict" type="checkbox" checked={s.showDict} onChange={(e) => { const showDict = e.currentTarget.checked; update(() => ({ showDict })); }} />
         </div>
         <div class="row col">
           <label for="excl">{t('optExcluded')}</label>
-          <textarea id="excl" spellcheck={false} value={s.excludedHosts.join('\n')} placeholder="example.com"
-            onChange={(e) => update({ excludedHosts: e.currentTarget.value.split('\n').map((x) => x.trim()).filter(Boolean) })} />
+          <textarea id="excl" spellcheck={false} placeholder="example.com" {...excluded} />
         </div>
       </section>
 
@@ -171,4 +204,5 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
 
 document.title = t('optTitle');
 document.documentElement.lang = uiLocale();
-void Promise.all([loadSettings(), loadDeepLKey(), hasKeyConsent()]).then(([s, k, c]) => render(<Options initial={s} initialKey={k} initialConsent={c} />, document.getElementById('app')!));
+// unreadable settings: the defaults on screen, but editor.save() writes nothing over what it has not read
+void Promise.all([editor.load().catch(() => normalize(undefined)), loadDeepLKey(), hasKeyConsent()]).then(([s, k, c]) => render(<Options initial={s} initialKey={k} initialConsent={c} />, document.getElementById('app')!));

@@ -143,7 +143,7 @@ class Brave:
         brave_run.OUT = OUT
         self.d = brave_run.driver(updates=True)
         self.d.set_page_load_timeout(45)
-        brave_run.load_extension(self.d)
+        brave_run.give_consent(self.d, brave_run.load_extension(self.d))
         self.version = self.d.caps['browserVersion']
 
     def errors(self):

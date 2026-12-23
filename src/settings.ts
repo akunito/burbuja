@@ -40,6 +40,13 @@ const SYNC_KEY = 'settings';
 // The DeepL key never goes to storage.sync (it would leave the device with the Firefox account).
 export const DEEPL_KEY = 'deeplKey';
 
+/**
+ * Chrome build: the user agreed to the data notice. A number, so that a notice with new contents can ask again. Not one of
+ * the settings: those are saved as a whole, also by an options tab that is older than the consent, and they are synced.
+ */
+export const CONSENT_KEY = 'consent';
+export const CONSENT_VERSION = 1;
+
 /** Merge stored data over defaults; unknown engines dropped, new engines appended enabled. */
 export function normalize(raw: unknown): Settings {
   const s = { ...DEFAULTS, ...(raw && typeof raw === 'object' ? (raw as Partial<Settings>) : {}) } as Settings;
@@ -56,16 +63,19 @@ export function normalize(raw: unknown): Settings {
   return s;
 }
 
-export async function loadSettings(): Promise<Settings> {
-  const got = await browser.storage.sync.get(SYNC_KEY).catch(() => ({} as Record<string, unknown>));
-  return normalize(got[SYNC_KEY]);
-}
+const readSettings = async (): Promise<Settings> => normalize((await browser.storage.sync.get(SYNC_KEY))[SYNC_KEY]);
 
 export async function saveSettings(s: Settings): Promise<void> {
   await browser.storage.sync.set({ [SYNC_KEY]: normalize(s) });
 }
 
-export function onSettingsChanged(cb: (s: Settings) => void): () => void {
+/** The edited list of excluded sites, plus what was added and minus what was removed elsewhere since the editing began at `base`. */
+export const mergeHosts = (base: readonly string[], mine: readonly string[], newest: readonly string[]): string[] => [
+  ...mine.filter((h) => newest.includes(h) || !base.includes(h)),
+  ...newest.filter((h) => !base.includes(h) && !mine.includes(h)),
+];
+
+function onSettingsChanged(cb: (s: Settings) => void): () => void {
   const l = (changes: Record<string, { newValue?: unknown }>, area: string) => {
     if (area === 'sync' && changes[SYNC_KEY]) cb(normalize(changes[SYNC_KEY].newValue));
   };
@@ -73,17 +83,86 @@ export function onSettingsChanged(cb: (s: Settings) => void): () => void {
   return () => browser.storage.onChanged.removeListener(l);
 }
 
+export interface LiveSettings {
+  /** The newest value known, undefined until there is one. */
+  readonly now: Settings | undefined;
+  /** Rejects when storage cannot be read, and the next call reads again: defaults here would ignore the user's exclusions
+   *  and switched off engines, for as long as the page or the background lives. */
+  load(): Promise<Settings>;
+  /** The next load() reads storage again, also for who is waiting for a read that started before. */
+  forget(): void;
+}
+
 /**
- * Settings read from storage on the first load(), then kept current by storage events. `now` is the newest value known,
- * undefined until there is one. A change that arrives during the first read wins over it: that read may be older.
+ * Settings read from storage on the first load(), then kept current by storage events. A change that arrives during a read
+ * wins over it: that read may be older.
  */
-export function liveSettings(onChange?: (s: Settings) => void): { readonly now: Settings | undefined; load(): Promise<Settings> } {
+export function liveSettings(onChange?: (s: Settings) => void): LiveSettings {
   let now: Settings | undefined;
-  let first: Promise<Settings> | undefined;
+  let reading: Promise<Settings> | undefined;
   onSettingsChanged((s) => { now = s; onChange?.(s); });
+  const load = (): Promise<Settings> => {
+    if (now) return Promise.resolve(now);
+    if (reading) return reading;
+    const p: Promise<Settings> = readSettings().then(
+      (s) => {
+        if (reading !== p) return load();
+        reading = undefined;
+        return (now ??= s);
+      },
+      (e) => {
+        if (reading !== p) return load();
+        reading = undefined;
+        if (now) return now;
+        throw e;
+      },
+    );
+    return (reading = p);
+  };
   return {
     get now() { return now; },
-    load: () => (now ? Promise.resolve(now) : (first ??= loadSettings().then((s) => (now ??= s)))),
+    load,
+    forget() { now = reading = undefined; },
+  };
+}
+
+export interface SettingsEditor {
+  /** Rejects when storage cannot be read. */
+  load(): Promise<Settings>;
+  /** Rejects when the change could not be stored; what is stored is shown again then. */
+  save(change: (newest: Settings) => Partial<Settings>): Promise<void>;
+}
+
+/**
+ * For the options page: follows changes made elsewhere (another tab, sync) and applies each own change to the newest value,
+ * never to what was on screen. The write starts in the task of the click, without a read before it: a page left right after
+ * the click would lose the change (measured in Brave with a lock and a read first: 16-50 ms). Two tabs changed within the
+ * few ms that an event takes can still overwrite each other. `show` gets every value to put on screen after load().
+ */
+export function editSettings(show: (s: Settings) => void): SettingsEditor {
+  let now: Settings | undefined;
+  let saving = 0;
+  const take = (s: Settings) => { if (!saving) show((now = s)); };  // while saving, events tell of the steps before the last one
+  const live = liveSettings(take);
+  return {
+    load: async () => {
+      const s = await live.load();
+      return (now ??= s);
+    },
+    async save(change) {
+      if (!now) take(await live.load());  // never defaults over settings nobody could read
+      saving++;
+      now = normalize({ ...now!, ...change(now!) });
+      show(now);
+      try {
+        await saveSettings(now);
+      } finally {
+        if (!--saving) {
+          live.forget();
+          live.load().then(take, () => {});
+        }
+      }
+    },
   };
 }
 

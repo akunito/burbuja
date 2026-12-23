@@ -17,11 +17,12 @@ The real surface is the built add-on in Zen. `./scripts/e2e [case…]` installs 
 
 ### Chrome build in Brave
 
-`./scripts/e2e-chrome [case…]` runs the cases of `tests/e2e/cases.py` (a new one there runs here too) plus the Chrome-only ones in `tests/e2e_chrome/cases.py` in the host's Brave: strict page CSP, clipboard on plain http, the real shortcut key, audible playback, DeepL key without consent, translating after the service worker was stopped. Headless, in docker, throwaway profile, no debugging port; Shields at its default. `BRAVE_BIN` takes another Chromium ELF, `E2E_ENGINES` is `replay` or `live` (record with `./scripts/e2e`), `E2E_BLOCK_GOOGLE=1` as above. On demand, not in the default list: `sw_real_idle` (~35 s, the browser's own idle stop).
+`./scripts/e2e-chrome [case…]` runs the cases of `tests/e2e/cases.py` (a new one there runs here too) plus the Chrome-only ones in `tests/e2e_chrome/cases.py` in the host's Brave: strict page CSP, clipboard on plain http, the real shortcut key, audible playback, DeepL key without consent, translating after the service worker was stopped, the data notice before the first translation. Headless, in docker, throwaway profile, no debugging port; Shields at its default. `BRAVE_BIN` takes another Chromium ELF, `E2E_ENGINES` is `replay` or `live` (record with `./scripts/e2e`), `E2E_BLOCK_GOOGLE=1` as above. On demand, not in the default list: `sw_real_idle` (~35 s, the browser's own idle stop).
 
 - `tests/e2e_chrome/cdp.py` is Selenium's WebDriver class over CDP on a pipe, so no chromedriver has to match the browser. A command it lacks raises NotImplementedError with its name: add it there.
 - It builds into `.output/chrome-mv3-e2e` (`wxt build --mode e2e`), apart from the gate's output. To see a case fail, break the files in that directory and run with `E2E_NO_BUILD=1`; the next normal run rebuilds them.
 - Any error thrown by the add-on's own code in the page fails the case.
+- Nothing is translated in the Chrome build before the user agrees to the notice in the bubble (`needsConsent`, enforced in `entrypoints/background.ts`). The run gives that consent once (`give_consent` in `run.py`); a case about the notice takes it away with `without_consent`. Unit tests of what only Chrome does: `tests/unit/chrome`.
 
 ### Real web pages
 

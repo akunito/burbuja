@@ -10,6 +10,8 @@ Burbuja translates the text you select. To do that it sends the text to a transl
 
 Nothing is sent while you browse or when you select text. A request leaves your browser only when you click the Burbuja icon next to a selection, press the keyboard shortcut, change a language, the direction or the engine in the bubble, retry, press listen, or press *Test* in the options. To show the icon, Burbuja checks on your device whether text is selected and whether the site is on your list of excluded sites.
 
+In Chrome and Brave, the first time you ask for a translation the bubble first shows a notice that says where the text goes. None of your text is sent until you press *Agree and translate* there; *Not now* closes the bubble and sends nothing. In Firefox and Zen the browser itself tells you when you install Burbuja that it shares website content, so there is no second notice.
+
 - **Google Translate** (translate-pa.googleapis.com, translate.googleapis.com): the selected text, the source language (or "detect") and the target language, when you translate and Google is the engine.
 - **Microsoft Bing Translator** (edge.microsoft.com): the same, when you translate and Bing is the engine.
 - **DeepL** (api-free.deepl.com, api.deepl.com): the same, plus your DeepL API key. Only if you saved a DeepL key (in Firefox and Zen you must also allow sending it) and DeepL is the engine.
@@ -29,6 +31,7 @@ What these services do with the text is governed by their own policies: [Google]
 
 - Your settings: languages, engine order, theme, behaviour and the list of excluded sites. They are kept in the browser's sync storage: if you let your browser sync its extensions (Firefox Sync, Chrome sync), it copies them to your other devices through that service.
 - Your DeepL API key, only on this device and never synced. Like other add-on data it is not encrypted on disk.
+- In Chrome and Brave, the fact that you agreed to the notice, only on this device and never synced, so that it is shown once.
 - The last translations (up to 200), only in memory, to avoid asking twice. They are gone when the browser closes, or earlier. Translations made in a private or incognito window are never kept there. Selected text and translations are never written to disk.
 
 **Your control**
@@ -49,6 +52,8 @@ Burbuja traduce el texto que seleccionas. Para eso envía el texto a un servicio
 
 No se envía nada mientras navegas ni al seleccionar texto. Solo sale una petición de tu navegador cuando pulsas el icono de Burbuja junto a la selección, usas el atajo de teclado, cambias un idioma, el sentido o el motor en la burbuja, reintentas, pulsas escuchar o pulsas *Probar* en las opciones. Para mostrar el icono, Burbuja comprueba en tu dispositivo si hay texto seleccionado y si el sitio está en tu lista de sitios excluidos.
 
+En Chrome y Brave, la primera vez que pides una traducción la burbuja muestra antes un aviso que dice adónde va el texto. No se envía ningún texto tuyo hasta que pulsas ahí *Aceptar y traducir*; *Ahora no* cierra la burbuja y no envía nada. En Firefox y Zen es el propio navegador el que te dice, al instalar Burbuja, que comparte contenido de sitios web, así que no hay un segundo aviso.
+
 - **Google Traductor** (translate-pa.googleapis.com, translate.googleapis.com): el texto seleccionado, el idioma de origen (o «detectar») y el de destino, cuando traduces y el motor es Google.
 - **Traductor de Microsoft Bing** (edge.microsoft.com): lo mismo, cuando traduces y el motor es Bing.
 - **DeepL** (api-free.deepl.com, api.deepl.com): lo mismo, más tu clave de la API de DeepL. Solo si guardaste una clave de DeepL (en Firefox y Zen, además, tienes que permitir enviarla) y el motor es DeepL.
@@ -68,6 +73,7 @@ Lo que esos servicios hacen con el texto depende de sus propias políticas: [Goo
 
 - Tus ajustes: idiomas, orden de los motores, tema, comportamiento y la lista de sitios excluidos. Están en el almacenamiento sincronizado del navegador: si dejas que tu navegador sincronice sus extensiones (Firefox Sync, sincronización de Chrome), los copia a tus otros dispositivos mediante ese servicio.
 - Tu clave de la API de DeepL, solo en este dispositivo y nunca sincronizada. Como otros datos de complementos, no está cifrada en el disco.
+- En Chrome y Brave, el hecho de que aceptaste el aviso, solo en este dispositivo y nunca sincronizado, para mostrarlo una sola vez.
 - Las últimas traducciones (hasta 200), solo en memoria, para no pedirlas dos veces. Desaparecen al cerrar el navegador, o antes. Las traducciones hechas en una ventana privada o de incógnito nunca se guardan ahí. El texto seleccionado y las traducciones nunca se escriben en el disco.
 
 **Tu control**

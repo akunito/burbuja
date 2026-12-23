@@ -4,11 +4,11 @@ Everything the Chrome Web Store needs for Burbuja, which Brave and the other Chr
 
 ## Before the first submission
 
-The listing must be true for the package that is uploaded. Still open in the code:
+The listing must be true for the package that is uploaded. `scripts/gate` checks the summary, the permissions, the shortcut, the minimum version and that the notice is in the build.
 
-- [ ] **Notice before the first translation.** Firefox shows at install that the selected text is shared; Chrome does not. See [Consent](#consent).
-- [ ] **`minimum_chrome_version`.** The code needs Chrome 116 (`AbortSignal.any`) and reports timeouts correctly from 124.
-- [ ] **Summary.** It comes from `extDescription` in the package, not from the dashboard; the proposed text is below.
+- [x] **Notice before the first translation.** Firefox shows at install that the selected text is shared; Chrome does not, so the bubble does. See [Consent](#consent).
+- [x] **`minimum_chrome_version`** is 124. The code needs Chrome 116 (`AbortSignal.any`) and reports timeouts correctly from 124.
+- [x] **Summary.** It comes from `extDescription` in the package, not from the dashboard; the texts are below.
 - [ ] **Images.** The pictures in `docs/screenshots/` do not have the sizes that Chrome accepts.
 
 The Chrome build uses Alt+Shift+Y, not Alt+Shift+T: that one is [Chrome's own shortcut to the toolbar](https://support.google.com/chrome/answer/157179), and an extension that suggests it is installed with no shortcut at all (measured on Brave 159, Linux). The package must say Alt+Shift+Y, or the texts below are wrong.
@@ -41,7 +41,7 @@ Only the owner can do these: they need the account, money or a legal statement.
 | Summary | from `extDescription` in the package, below | [132 characters](https://developer.chrome.com/docs/extensions/reference/manifest/description), plain text |
 | Description | below, once per language | plain text; 16,000 characters *(not confirmed)* |
 | Category | Tools (the one Simple Translate uses) | one |
-| Languages | English and Spanish; Polish is in the package too, so the dashboard will offer it: use the English text if it insists | [the `_locales` of the package](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) |
+| Languages | English and Spanish; Polish is in the package too, so the dashboard will offer it: its [summary](#polski) comes from the package, for the description use the English text if it insists | [the `_locales` of the package](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) |
 | Homepage | https://github.com/akunito/burbuja | |
 | Support URL | https://github.com/akunito/burbuja/issues | |
 | Official URL | none (needs a site verified in Search Console) | |
@@ -67,7 +67,7 @@ Select text and read its translation in a bubble. The text goes to Google, Bing 
 Burbuja translates the text you select, where you are reading it. A small bubble opens next to the text and closes with Esc or a click outside.
 
 WHAT IS SENT, AND TO WHOM
-When you ask for a translation, the text you selected and the two languages are sent to a translation engine: Google Translate™, Microsoft Bing or DeepL. If one fails, the text goes to the next one. When you press listen, the translation is sent to Google's text-to-speech, or read by your browser's own voices if you switch both Google engines off (some browser voices are online ones). Nothing is sent before you ask, and the address of the page is never sent. The developer receives nothing: there is no server, no account and no telemetry.
+When you ask for a translation, the text you selected and the two languages are sent to a translation engine: Google Translate™, Microsoft Bing or DeepL. If one fails, the text goes to the next one. When you press listen, the translation is sent to Google's text-to-speech, or read by your browser's own voices if you switch both Google engines off (some browser voices are online ones). Nothing is sent before you ask, and the first time the bubble explains this and waits until you agree. The address of the page is never sent. The developer receives nothing: there is no server, no account and no telemetry.
 
 HOW TO USE
 - Select text on a web page and click the small icon that appears. Reload the tabs that were already open when you installed Burbuja.
@@ -106,7 +106,7 @@ Selecciona texto y lee su traducción en una burbuja. El texto va a Google, Bing
 Burbuja traduce el texto que seleccionas, donde lo estás leyendo. Se abre una pequeña burbuja junto al texto y se cierra con Esc o con un clic fuera.
 
 QUÉ SE ENVÍA Y A QUIÉN
-Cuando pides una traducción, el texto seleccionado y los dos idiomas se envían a un motor de traducción: Google Translate™, Microsoft Bing o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción se envía a la voz de Google, o la leen las voces de tu navegador si desactivas los dos motores de Google (algunas voces del navegador son en línea). No se envía nada antes de que lo pidas, y nunca se envía la dirección de la página. El desarrollador no recibe nada: no hay servidor, ni cuenta, ni telemetría.
+Cuando pides una traducción, el texto seleccionado y los dos idiomas se envían a un motor de traducción: Google Translate™, Microsoft Bing o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción se envía a la voz de Google, o la leen las voces de tu navegador si desactivas los dos motores de Google (algunas voces del navegador son en línea). No se envía nada antes de que lo pidas, y la primera vez la burbuja lo explica y espera a que aceptes. Nunca se envía la dirección de la página. El desarrollador no recibe nada: no hay servidor, ni cuenta, ni telemetría.
 
 CÓMO SE USA
 - Selecciona texto en una página web y pulsa el pequeño icono que aparece. Recarga las pestañas que ya estaban abiertas al instalar Burbuja.
@@ -129,6 +129,14 @@ Política de privacidad: https://github.com/akunito/burbuja/blob/main/docs/priva
 Código abierto (MPL-2.0): https://github.com/akunito/burbuja
 
 Burbuja no está afiliada a Google, Microsoft ni DeepL. Google Translate es una marca de Google LLC. El uso de esta marca está sujeto a los permisos de Google.
+```
+
+## Polski
+
+### Podsumowanie (`extDescription`)
+
+```text
+Zaznacz tekst i przeczytaj tłumaczenie w dymku. Tekst trafia do Google, Bing lub DeepL, tylko gdy o to poprosisz. Bez konta.
 ```
 
 ## Images
@@ -161,7 +169,7 @@ Burbuja translates the text the user selects on a web page and shows the transla
 ### Justification: `storage`
 
 ```text
-Keeps the user's settings (languages, engine order, theme, behaviour, excluded sites) in storage.sync and the optional DeepL API key in storage.local, only on the device. No selected text, translation or browsing history is written to storage.
+Keeps the user's settings (languages, engine order, theme, behaviour, excluded sites) in storage.sync, and in storage.local, only on the device, the optional DeepL API key and the fact that the user agreed to the data notice. No selected text, translation or browsing history is written to storage.
 ```
 
 ### Justification: host permissions
@@ -203,19 +211,24 @@ Tick the three certifications: the data is not sold, not used for anything unrel
 ```text
 No account is needed.
 1. Install, then open or reload a page with foreign text, for example https://pl.wikipedia.org/wiki/Krak%C3%B3w (tabs that were already open need a reload).
-2. Select a sentence with the mouse. A small icon appears next to it for 4 seconds. Click it: the bubble shows the translation. Alt+Shift+Y does the same.
+2. Select a sentence with the mouse. A small icon appears next to it for 4 seconds. Click it, or press Alt+Shift+Y. The first time, the bubble shows what is sent and to whom, and sends nothing until you press "Agree and translate"; then it shows the translation. To see the notice again, remove and install the extension.
 3. In the bubble: change a language, swap, the engine button (translates again with another engine), listen, copy, drag by the top bar. Esc closes it.
 4. The gear opens the options: enable, order and test the engines. If one engine does not answer from your network, the next one does; the button in the bubble names it.
 5. DeepL is optional and needs an API key. Test key: <add it only in the dashboard and revoke it after the review>
 
-Network requests are in the service worker only, after step 2 or when listen or Test is pressed. The code is minified, not obfuscated. Source of this version: https://github.com/akunito/burbuja/tree/v<version>
+Network requests are in the service worker only, after "Agree and translate" in step 2 and later when a translation or listen is asked for. Test in the options sends a fixed sentence, not the user's text, and works before that too. The code is minified, not obfuscated. Source of this version: https://github.com/akunito/burbuja/tree/v<version>
 ```
 
 ## Consent
 
 Google's own pages do not agree on where the data notice must be. The [violation guide](https://developer.chrome.com/docs/webstore/troubleshooting) (Purple Nickel) says that a prominent notice in the store listing is enough. The [user data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), question 10, says that it is not: notice and agreement must be inside the extension. The [policy](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) asks for informed consent, and since [August 2026](https://developer.chrome.com/blog/cws-policy-updates-2026) every collection must be disclosed prominently, also the one the extension obviously needs.
 
-The description above opens with what is sent. The icon in the page says only "Translate", so clicking it does not satisfy the strict reading. A notice in the bubble before the first translation satisfies both. When the code has it, add it to the privacy policy, to *What is sent* and to the test instructions.
+The description above opens with what is sent. The icon in the page says only "Translate", so clicking it does not satisfy the strict reading. The notice in the bubble before the first translation satisfies both.
+
+- **Text**, `uiConsent` in `public/_locales`: "To translate, Burbuja sends the text you select to the engines enabled in the settings: Google, Microsoft Bing and, with your own key, DeepL. Listen also uses Google's voice. The developer receives nothing." Below it a link to the privacy policy, *Agree and translate* and *Not now*. English, Spanish and Polish.
+- **Before the agreement** the service worker refuses every translation and every listen that comes from a page, also by the shortcut, a language change or another tab. *Not now*, Esc and a click outside close the bubble and store nothing. *Test* in the options works, because it sends a fixed sentence.
+- **After it** the pending translation runs. The agreement is stored in storage.local, once per device, and holds for all tabs. A change in what is sent or to whom needs a new text and a higher `CONSENT_VERSION` in `src/settings.ts`: then everyone is asked again.
+- **Firefox** asks at install and its build has none of this.
 
 ## If something goes wrong
 
@@ -224,7 +237,7 @@ The review takes [a few days, at times some weeks](https://developer.chrome.com/
 | Violation | Likely reason here | Answer |
 |---|---|---|
 | Purple Potassium, excessive permissions | all sites, or one of the six hosts | appeal with the justification above |
-| Purple Nickel, prominent disclosure | no notice inside the extension | add the notice, new version |
+| Purple Nickel, prominent disclosure | the notice in the bubble was not seen, or is not clear enough | point to step 2 of the test instructions; change the text where asked, new version |
 | Purple Argon, privacy declarations | the data table does not match | correct the Privacy tab |
 | Purple Lithium, privacy policy | the link fails or does not match | correct `main`, submit again |
 | Purple Copper, secure transmission | the selected text is in the address of Google's requests (HTTPS) | explain that Google's main endpoint refuses POST (measured 2026-10-24; not settled for the other two); if that is not accepted, the engine has to go |

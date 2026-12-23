@@ -3,7 +3,7 @@
     "message": "Burbuja"
   },
   "extDescription": {
-    "message": "Translate selected text in a bubble. Google with automatic Bing and DeepL fallback, dark by default."
+    "message": "Select text and read its translation in a bubble. The text goes to Google, Bing or DeepL, only when you ask. No account."
   },
   "cmdTranslateSelection": {
     "message": "Translate the selected text"
@@ -65,6 +65,18 @@
   },
   "uiRetry": {
     "message": "Try again"
+  },
+  "uiConsent": {
+    "message": "To translate, Burbuja sends the text you select to the engines enabled in the settings: Google, Microsoft Bing and, with your own key, DeepL. Listen also uses Google's voice. The developer receives nothing."
+  },
+  "uiAgree": {
+    "message": "Agree and translate"
+  },
+  "uiNotNow": {
+    "message": "Not now"
+  },
+  "uiPrivacyPolicy": {
+    "message": "Privacy policy"
   },
   "uiTryAll": {
     "message": "Try other engines"

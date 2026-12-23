@@ -1,6 +1,7 @@
 """Real input against the built add-on in Zen. Engines: recorded replies by default, live with E2E_ENGINES=live."""
 import contextlib
 import functools
+import json
 import re
 import time
 from selenium.webdriver.common.action_chains import ActionChains
@@ -15,9 +16,10 @@ OUT = '/app/.output/e2e'
 ALL = ['loads', 'translate_paragraph', 'change_source', 'switch_engine', 'swap', 'word_dictionary', 'copy',
        'close_paths', 'input_ignored', 'hostile_page', 'covering_page', 'listen',
        'drag_moves', 'drag_stays_put', 'drag_clamped', 'drag_reset_on_new_selection', 'drag_not_from_controls',
-       'press_does_not_block_next_icon', 'cancelled_press_does_not_block_next_icon', 'command_reopens_moved', 'command_during_drag', 'drag_keeps_field_focus', 'drag_when_page_stops_mousedown',
+       'press_does_not_block_next_icon', 'cancelled_press_does_not_block_next_icon', 'command_reopens_moved', 'command_during_drag', 'drag_keeps_field_focus', 'drag_when_page_stops_mousedown', 'page_drag_after_cut_drag', 'engine_menu_at_once',
        'options_render', 'options_engine_test', 'options_deepl_consent', 'deepl_first_without_consent', 'options_target', 'options_excluded', 'options_shortcut_mode', 'options_light_theme',
-       'live_target', 'live_excluded', 'live_trigger', 'live_engines']
+       'options_two_tabs', 'options_quick_moves', 'options_typing', 'options_typing_then_other_tab', 'options_leave_at_once',
+       'live_target', 'live_excluded', 'live_trigger', 'live_engines', 'live_icon', 'live_after_back']
 BLOCKED = ['fallback_when_google_blocked']
 OPTIONS = 'moz-extension://0b0b0b0b-0000-4000-8000-000000000001/options.html'
 
@@ -469,6 +471,41 @@ def drag_when_page_stops_mousedown(d):
         assert got == sel, f'after a drag from {point.__name__}: {got!r}'
 
 
+def page_drag_after_cut_drag(d):
+    """The bubble stops the page's native drags while it is dragged. A drag that ends because the bubble is reopened must
+    give them back: its element is gone by then, so the end of the pointer capture may never reach it."""
+    with command_page(d, 'native_drag.html') as send:
+        open_settled(d, 'pl')
+        send(1500)
+        p = bar_point(d)
+        press_drag(d, p, (p[0] + 60, p[1] + 60), release=False)
+        select_by_script(d, 'word')
+        wait_text(d, 'casa')
+        a = ActionBuilder(d)
+        a.pointer_action.pointer_up()
+        a.perform()
+        close_bubble(d)
+        d.execute_script("window.stopped=[];addEventListener('dragstart',(e)=>stopped.push(e.defaultPrevented))")
+        r = rect(d, d.find_element(By.ID, 'drag'))
+        press_drag(d, (r[0] + 10, r[1] + 8), (r[0] + 40, r[1] + 20), (r[0] + 80, r[1] + 40))
+        got = d.execute_script('return stopped')
+        assert got == [False], f"the page's own drag: {'none started' if not got else 'stopped by the bubble'}"
+
+
+def engine_menu_at_once(d):
+    """The click arrives in the same task that paints the answer: the menu must stay open."""
+    d.get(f'{PAGES}/basic.html')
+    select_paragraph(d, 'pl')
+    icon = wait(d, lambda: q(d, '[data-testid=icon]'), msg='icon did not appear')
+    d.execute_script("""
+        const root = document.querySelector('burbuja-ui').shadowRoot;
+        new MutationObserver((_, o) => { const b = root.querySelector('[data-testid=engine]'); if (b) { o.disconnect(); b.click(); } }).observe(root, { childList: true, subtree: true });""")
+    icon.click()
+    wait_result(d)
+    time.sleep(0.3)
+    assert q(d, '.menu [data-engine=bing]'), 'the menu closed itself'
+
+
 def listen(d):
     # Measured 2026-10-24: in the headless container Web Audio never leaves "suspended" (no output device,
     # also with a PulseAudio null sink). This checks the TTS download and that the button can never get stuck;
@@ -489,6 +526,8 @@ def listen(d):
 
 
 def goto_options(d):
+    # An options page already open looks like the new one until it is replaced, under the case (3 of 120 times).
+    d.execute_script('document.documentElement.dataset.old = 1')
     # WebDriver refuses content→moz-extension:// navigation; the browser chrome may do it.
     with d.context(d.CONTEXT_CHROME):
         url = d.execute_script("""
@@ -496,7 +535,7 @@ def goto_options(d):
             const url = p.getURL('options.html');
             gBrowser.selectedBrowser.fixupAndLoadURIString(url, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
             return url;""")
-    wait(d, lambda: d.current_url.startswith('moz-extension://') and d.find_elements(By.CSS_SELECTOR, '.engine'), msg=f'options page did not open ({url} / {d.current_url})')
+    wait(d, lambda: d.current_url.startswith('moz-extension://') and d.execute_script('return !document.documentElement?.dataset.old') and d.find_elements(By.CSS_SELECTOR, '.engine'), msg=f'options page did not open ({url} / {d.current_url})')
 
 def opt(d, sel):
     return d.find_element(By.CSS_SELECTOR, sel)
@@ -713,10 +752,168 @@ def options_light_theme(d):
         wait(d, lambda: d.find_elements(By.CSS_SELECTOR, '.toast'), msg='not saved')
 
 
+@contextlib.contextmanager
+def two_options_tabs(d):
+    """Both opened before anything is changed. Yields their handles, the first one selected."""
+    a = d.current_window_handle
+    goto_options(d)
+    d.switch_to.new_window('tab')
+    b = d.current_window_handle
+    try:
+        goto_options(d)
+        d.switch_to.window(a)
+        yield a, b
+    finally:
+        d.switch_to.window(b)
+        d.close()
+        d.switch_to.window(a)
+
+
+def set_storage(d, area, values):
+    """From the options page. Without a wait: the page hears of it by event, like of a change made elsewhere."""
+    d.execute_script('(window.wrappedJSObject?.browser ?? browser).storage[arguments[0]].set(JSON.parse(arguments[1]))', area, json.dumps(values))
+
+
+def value(d, sel):
+    return d.execute_script('return arguments[0].value', opt(d, sel))
+
+
+def engine_order(d):
+    return [e.text for e in d.find_elements(By.CSS_SELECTOR, '.engine .name')]
+
+
+def options_two_tabs(d):
+    """A change in one options tab shows in the other, and the next save there does not undo it."""
+    with two_options_tabs(d) as (a, b):
+        try:
+            d.switch_to.window(b)
+            set_select(d, '#target', 'fr')
+            opt(d, '#en-bing').click()
+            d.switch_to.window(a)
+            opt(d, '#dict').click()
+            wait(d, lambda: d.find_elements(By.CSS_SELECTOR, '.toast'), msg='not saved')
+            time.sleep(0.3)
+            for tab in (a, b):
+                d.switch_to.window(tab)
+                for when in ('followed', 'stored'):
+                    got = (value(d, '#target'), opt(d, '#en-bing').is_selected(), opt(d, '#dict').is_selected())
+                    assert got == ('fr', False, False), f'{when}, {"first" if tab == a else "second"} tab: target, Bing, dictionary = {got}'
+                    d.refresh()
+                    wait(d, lambda: d.find_elements(By.CSS_SELECTOR, '.engine'))
+        finally:
+            d.switch_to.window(a)
+            goto_options(d)
+            d.refresh()
+            wait(d, lambda: d.find_elements(By.CSS_SELECTOR, '.engine'))
+            if value(d, '#target'):
+                set_select(d, '#target', '')
+            for box_ in ('#en-bing', '#dict'):
+                if not opt(d, box_).is_selected():
+                    opt(d, box_).click()
+            time.sleep(0.3)
+
+
+def options_quick_moves(d):
+    """Three clicks on the same arrow before the page is painted again: three places, on screen and stored."""
+    goto_options(d)
+    def three(button):
+        d.execute_script("""
+            const row = [...document.querySelectorAll('.engine')].find((r) => r.querySelector('.name').textContent === 'DeepL');
+            const b = row.querySelectorAll('button')[arguments[0]];
+            b.click(); b.click(); b.click();""", button)
+        time.sleep(0.4)
+        shown = engine_order(d)
+        d.refresh()
+        wait(d, lambda: d.find_elements(By.CSS_SELECTOR, '.engine'))
+        return shown, engine_order(d)
+    try:
+        up = ['DeepL', 'Google', 'Google (alt)', 'Bing']
+        got = three(0)
+        assert got == (up, up), f'shown, stored = {got}'
+    finally:
+        for _ in range(3):
+            if (i := engine_order(d).index('DeepL')) < 3:
+                d.find_elements(By.CSS_SELECTOR, '.engine')[i].find_elements(By.CSS_SELECTOR, 'button')[1].click()
+                time.sleep(0.2)
+    assert engine_order(d) == ['Google', 'Google (alt)', 'Bing', 'DeepL']
+
+
+def options_typing(d):
+    """Half typed text stays while a change made elsewhere arrives, and saving it keeps what was added there. Written to the
+    storage directly, as the browser's sync does: going to another tab takes the focus, which saves the field."""
+    goto_options(d)
+    try:
+        opt(d, '#deepl').send_keys('half-a-key')
+        opt(d, '#excl').send_keys('mine.exam')
+        set_storage(d, 'sync', {'settings': {'targetLang': 'fr', 'maxChars': 70, 'excludedHosts': ['other.example']}})
+        wait(d, lambda: value(d, '#target') == 'fr', 3, 'a change made elsewhere does not arrive')
+        got = [value(d, x) for x in ('#deepl', '#max', '#excl')]
+        assert got == ['half-a-key', '70', 'mine.exam'], got
+        opt(d, '#excl').send_keys('ple')
+        opt(d, 'h1').click()
+        time.sleep(0.3)
+        assert value(d, '#excl') == 'mine.example\nother.example', value(d, '#excl')
+        opt(d, '#max').send_keys(Keys.CONTROL, 'a')
+        opt(d, '#max').send_keys('80')
+        set_storage(d, 'sync', {'settings': {'targetLang': 'de', 'maxChars': 90, 'excludedHosts': ['mine.example', 'other.example']}})
+        wait(d, lambda: value(d, '#target') == 'de', 3, 'the second change does not arrive')
+        assert value(d, '#max') == '80', value(d, '#max')
+        opt(d, 'h1').click()
+        time.sleep(0.3)
+        # the key: a change elsewhere fills an untouched field, not one with typed text
+        set_storage(d, 'local', {'deeplKey': 'other:fx'})
+        time.sleep(0.3)
+        assert value(d, '#deepl') == 'half-a-key', f'typed key gone: {value(d, "#deepl")!r}'
+        d.refresh()
+        wait(d, lambda: d.find_elements(By.ID, 'excl'))
+        set_storage(d, 'local', {'deeplKey': 'third:fx'})
+        wait(d, lambda: value(d, '#deepl') == 'third:fx', 3, 'a key saved elsewhere does not arrive')
+        got = [value(d, x) for x in ('#target', '#max', '#excl')]
+        assert got == ['de', '80', 'mine.example\nother.example'], f'stored: {got}'
+    finally:
+        set_storage(d, 'local', {'deeplKey': ''})
+        set_storage(d, 'sync', {'settings': {}})
+        time.sleep(0.2)
+
+
+def options_typing_then_other_tab(d):
+    """Going to another tab in the middle of typing loses nothing."""
+    with two_options_tabs(d) as (a, b):
+        try:
+            opt(d, '#excl').send_keys('mine.example')
+            d.switch_to.window(b)
+            set_select(d, '#target', 'fr')
+            d.switch_to.window(a)
+            assert value(d, '#excl') == 'mine.example', f'typed text gone: {value(d, "#excl")!r}'
+            opt(d, 'h1').click()
+            time.sleep(0.3)
+            d.refresh()
+            wait(d, lambda: d.find_elements(By.ID, 'excl'))
+            got = (value(d, '#target'), value(d, '#excl'))
+            assert got == ('fr', 'mine.example'), f'stored: {got}'
+        finally:
+            set_storage(d, 'sync', {'settings': {}})
+            time.sleep(0.2)
+
+
+def options_leave_at_once(d):
+    """A change is written in the task of its click: leaving or closing the page right after it must not lose it."""
+    goto_options(d)
+    try:
+        d.execute_script("document.documentElement.dataset.old = 1; document.getElementById('dict').click(); location.reload()")
+        time.sleep(0.5)
+        wait(d, lambda: d.execute_script('return !document.documentElement.dataset.old') and d.find_elements(By.ID, 'dict'), msg='no reload')
+        assert not opt(d, '#dict').is_selected(), 'the change is lost'
+    finally:
+        set_storage(d, 'sync', {'settings': {}})
+        time.sleep(0.2)
+
+
 # Settings changed in the options page reach a tab where Burbuja was already used, without a reload.
 
 def in_options(d, tabs, fn):
     d.switch_to.window(tabs[0])
+    wait(d, lambda: not d.find_elements(By.CSS_SELECTOR, '.toast'), 3, 'the note of the last change stays')  # else it is taken for the one of this change
     fn()
     wait(d, lambda: d.find_elements(By.CSS_SELECTOR, '.toast'), msg='not saved')
     d.switch_to.window(tabs[1])
@@ -913,3 +1110,40 @@ def screenshots(d):
         wait(d, lambda: d.find_elements(By.ID, 'target'))
         set_select(d, '#target', '')
         set_select(d, '#second', 'en')
+
+
+def live_icon(d):
+    """An icon already on screen goes away when the new settings would not show it. By itself it stays for 4 s."""
+    def shortcut_only(on):
+        d.find_elements(By.CSS_SELECTOR, 'input[name=trigger]')[on].click()
+    with options_and_page(d, 'basic.html') as tabs:
+        for what, change, back in (('excluding the site', lambda: set_excluded(d, '127.0.0.1'), lambda: set_excluded(d, '')),
+                                   ('shortcut only', lambda: shortcut_only(1), lambda: shortcut_only(0))):
+            select_paragraph(d, 'pl')
+            t0 = time.monotonic()
+            wait(d, lambda: q(d, '[data-testid=icon]'), msg='icon did not appear')
+            try:
+                in_options(d, tabs, change)
+                wait(d, lambda: q(d, '[data-testid=icon]') is None, 1, f'icon still there after {what}')
+                assert time.monotonic() - t0 < 3.5, 'too slow to tell'
+            finally:
+                in_options(d, tabs, back)
+
+
+def live_after_back(d):
+    """A page kept by the back/forward cache is frozen: it gets no storage event, and comes back with what it knew."""
+    with options_and_page(d, 'basic.html') as tabs:
+        try:
+            select_paragraph(d, 'pl')
+            wait(d, lambda: q(d, '[data-testid=icon]'), msg='icon did not appear')
+            d.execute_script("addEventListener('pageshow', (e) => { document.documentElement.dataset.persisted = e.persisted; }); location.href = 'demo.html'")
+            wait(d, lambda: d.current_url.endswith('/demo.html') and d.execute_script('return document.readyState') == 'complete', msg='no navigation')
+            in_options(d, tabs, lambda: set_excluded(d, '127.0.0.1'))
+            d.execute_script('history.back()')
+            wait(d, lambda: d.current_url.endswith('/basic.html') and d.execute_script("return document.readyState === 'complete' && document.documentElement.dataset.burbuja === 'loaded'"), msg='no way back')
+            persisted = d.execute_script('return document.documentElement.dataset.persisted')
+            assert persisted == 'true', f'not from the back/forward cache ({persisted}): nothing tested'
+            no_icon(d, 'icon on a site that was excluded while its page was in the back/forward cache')
+        finally:
+            in_options(d, tabs, lambda: set_excluded(d, ''))
+        open_panel(d, 'pl')  # the restored page gets later changes again

@@ -9,10 +9,14 @@ export interface TranslateMsg { type: 'translate'; id: number; text: string; fro
 export interface CancelMsg { type: 'cancel' }
 export interface TtsMsg { type: 'tts'; text: string; lang: string }
 export interface OpenOptionsMsg { type: 'openOptions' }
-export type ToBackground = TranslateMsg | CancelMsg | TtsMsg | OpenOptionsMsg;
+/** Chrome build: the user pressed the button of the data notice. Answered once it is stored. */
+export interface ConsentMsg { type: 'consent' }
+export type ToBackground = TranslateMsg | CancelMsg | TtsMsg | OpenOptionsMsg | ConsentMsg;
 
-export type TranslateReply = ChainResult & { id: number };
+/** Chrome build: refused, nothing was sent. The bubble must show the data notice first. */
+export interface NeedsConsent { needsConsent?: true }
+export type TranslateReply = ChainResult & NeedsConsent & { id: number };
 /** Firefox clones ArrayBuffers; Chrome serialises messages as JSON, so audio travels as base64 there. */
-export type TtsReply = { ok: true; chunks: (ArrayBuffer | string)[] } | { ok: false };
+export type TtsReply = { ok: true; chunks: (ArrayBuffer | string)[] } | ({ ok: false } & NeedsConsent);
 
 export interface CommandMsg { type: 'command'; name: 'translate-selection' }
