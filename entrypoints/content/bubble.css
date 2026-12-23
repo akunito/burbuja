@@ -21,7 +21,11 @@
   --accent-fg: #ffffff; --danger: #c43c3c; --shadow: 0 12px 32px rgba(20, 30, 50, .18), 0 2px 6px rgba(20, 30, 50, .12);
 }
 .root * { box-sizing: border-box; }
-.spanned * { user-select: none !important; }
+/* Nothing of ours is part of the page's selection: Chromium paints and copies the words of our closed shadow root where a Ctrl+A or a
+   triple click runs over our host. Only the translation, once the user begins to select in it (.own, index.tsx). The host too:
+   Zen would put its empty tag into the HTML of the copy (Chromium: see `copy` in index.tsx). */
+:host, .root, .root * { user-select: none !important; }
+.own .body, .own .body * { user-select: text !important; }
 button, select { font: inherit; color: inherit; }
 
 .icon {
@@ -42,10 +46,10 @@ button, select { font: inherit; color: inherit; }
 .foot { border-radius: 0 0 11px 11px; }
 @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .icon, .panel { animation: none; } }
+.still .icon, .still .panel { animation: none; }
 
 .bar { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 10px; background: var(--bg2); border-bottom: 1px solid var(--line); }
-/* user-select: keeps the page selection where the page stops mousedown before keepSelection (App.tsx) sees it */
-.bar, .foot { cursor: grab; touch-action: none; user-select: none; }
+.bar, .foot { cursor: grab; touch-action: none; }
 .bar.dragging, .foot.dragging { cursor: grabbing; }
 .grip { flex: none; display: grid; color: var(--muted); }
 .grip svg { width: 8px; height: 14px; }
@@ -66,7 +70,7 @@ button, select { font: inherit; color: inherit; }
 .btn.on { color: var(--accent); }
 
 .body { padding: 12px 14px; overflow: auto; flex: 1 1 auto; min-height: 56px; }
-.out { white-space: pre-wrap; word-wrap: break-word; font-size: 15px; user-select: text; cursor: text; }
+.out { white-space: pre-wrap; word-wrap: break-word; font-size: 15px; cursor: text; }
 .loading { color: var(--muted); display: flex; align-items: center; gap: 8px; }
 .spinner { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

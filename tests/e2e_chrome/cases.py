@@ -485,10 +485,18 @@ def consent_in_dialog(d):
         d.execute_script(field, d.find_element(By.TAG_NAME, 'body'))
         shortcut()
         d.execute_script("document.documentElement.append(document.createElement('div')); getSelection().selectAllChildren(document.getElementById('pl'))")
-        shortcut()
-        zen.at_home(d)
+        shortcut()  # the notice of the first time is still there, so nothing above has waited for the second
+        wait(d, lambda: zen.hosts(d) == ['last in html'], 2, 'our host did not move behind what the page put after it')
         close_bubble(d)
         assert focused(d) == 'field', f'focus on {focused(d)} after our host moved'
+        # the only link of ours works also where the page has a label around its dialog, and does not press that
+        zen.layers_with(d, f'<label><input type="checkbox" id="chk"><dialog id="box"><p id="box-t">{zen.TEXT}</p></dialog></label>')
+        d.execute_script("document.getElementById('box').showModal(); getSelection().selectAllChildren(document.getElementById('box-t'))")
+        shortcut()
+        tabs = d.window_handles
+        zen.click_middle(d, '.notice a')
+        wait(d, lambda: len(d.window_handles) == len(tabs) + 1, 3, 'the link to the privacy policy does nothing')
+        assert not d.execute_script("return document.getElementById('chk').checked"), 'the link pressed the label around the dialog'
 
 
 def consent_by_keyboard(d):

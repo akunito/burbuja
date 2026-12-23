@@ -29,11 +29,12 @@ if [ "${1:-}" = migration ]; then
   echo "4cdfc68981733913f2e327de0e886db7d0c342da7b792190f82a3947d18d00f8  $OLD" | sha256sum -c --quiet
 else
   # open shadow root so Selenium can look inside; never ship this build
-  WXT_E2E=1 ./scripts/npm run build:firefox >/dev/null
+  # E2E_NO_BUILD=1 tests the build that is already there, e.g. one broken on purpose to see a case fail.
+  [ "${E2E_NO_BUILD:-0}" = 1 ] || WXT_E2E=1 ./scripts/npm run build:firefox >/dev/null
 fi
 ENGINES="${E2E_ENGINES:-replay}"
 case "$ENGINES" in replay|live|record) ;; *) echo "E2E_ENGINES must be replay, live or record" >&2; exit 2 ;; esac
-NET=(-e E2E_ENGINES="$ENGINES")
+NET=(-e E2E_ENGINES="$ENGINES" --add-host plain.test:127.0.0.1)
 UP=""
 for h in translate-pa.googleapis.com translate.googleapis.com translate.google.com edge.microsoft.com api-free.deepl.com api.deepl.com; do
   if [ "${E2E_BLOCK_GOOGLE:-0}" = 1 ] && [[ $h == translate-pa.googleapis.com || $h == translate.googleapis.com ]]; then

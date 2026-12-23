@@ -7,7 +7,7 @@ Everything the Chrome Web Store needs for Burbuja, which Brave and the other Chr
 The listing must be true for the package that is uploaded. `scripts/gate` checks the summary, the permissions, the shortcut, the minimum version and that the notice is in the build; `scripts/release-chrome --dry-run` checks them again, and more, in the zip itself.
 
 - [x] **Notice before the first translation.** Firefox shows at install that the selected text is shared; Chrome does not, so the bubble does. See [Consent](#consent).
-- [x] **`minimum_chrome_version`** is 124. The code needs Chrome 116 (`AbortSignal.any`) and reports timeouts correctly from 124.
+- [x] **`minimum_chrome_version`** is 140. That is the first Chrome with `storage.local.setAccessLevel`, which hides the DeepL key from content scripts; in 124 and 139 the service worker does not start and nothing is translated (measured on 2026-12-23 in Chrome 124.0.6367.118, 139.0.7258.127 and 140.0.7339.207).
 - [x] **Summary.** It comes from `extDescription` in the package, not from the dashboard; the texts are below.
 - [x] **Images.** In [`chrome-store/`](chrome-store/), made by `scripts/store-images`; see [Images](#images).
 - [x] **Package.** `scripts/release-chrome --dry-run` makes the zip, checks it and loads it in Brave without a warning or an error (measured on Brave 159, Linux).

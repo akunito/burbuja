@@ -48,7 +48,8 @@ export default defineConfig({
             },
           },
         }
-      : // AbortSignal.any: 116. AbortSignal.timeout ends with a TimeoutError, not an AbortError, from 124 (src/engines/types.ts).
-        { minimum_chrome_version: '124' }),
+      : // storage.local.setAccessLevel (entrypoints/background.ts), which hides the DeepL key from content scripts: without it the
+        // service worker does not start. Measured: missing in 124 and 139, there in 140.
+        { minimum_chrome_version: '140' }),
   }),
 });

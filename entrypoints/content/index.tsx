@@ -11,7 +11,7 @@ import type { EngineId } from '../../src/engines/types';
 import { uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
 import type { CommandMsg, ToBackground, TranslateReply, TtsReply } from '../../src/messages';
-import { focusedModal, frame, hostExcluded, layerOf, pickSelection, type Picked } from '../../src/selection';
+import { focusedModal, frame, hostExcluded, layerOf, nest, pickSelection, type Picked } from '../../src/selection';
 import { type Settings, enabledEngines, liveSettings } from '../../src/settings';
 import { type Actions, App, type ViewState } from './App';
 import css from './bubble.css?inline';
@@ -21,9 +21,13 @@ const ICON_SIZE = 28;
 const ICON_TTL_MS = 4000;
 // Selenium cannot see into a closed root; e2e builds (WXT_E2E=1) open it.
 const SHADOW_MODE = import.meta.env.WXT_E2E === '1' ? 'open' : 'closed';
+// Another name in each page: one that defines our element before it exists gets our closed root from attachInternals(), and with it
+// the translation and our buttons. Once the element exists the name is of no use (measured in Zen and Brave).
+const hostName = () => (import.meta.env.WXT_E2E === '1' ? 'burbuja-ui' : `burbuja-ui-${crypto.getRandomValues(new Uint32Array(2)).join('-')}`);
 
-// What the page may take for a click or a focus outside of its dialog: many close it, or take the focus back, then.
-const POINTER_AND_FOCUS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'dblclick', 'auxclick', 'contextmenu', 'focusin', 'focusout'];
+// What the page may take for a click or a focus outside of its dialog: many close it, or take the focus back, then. `wheel`: others stop
+// it everywhere but in the dialog. `input` of our selects: a form around the dialog. (`change` never leaves a shadow root.)
+const ISOLATED = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'dblclick', 'auxclick', 'contextmenu', 'focusin', 'focusout', 'input', 'wheel'];
 
 const mark = (k: string, v: string) => { if (import.meta.env.WXT_E2E === '1') document.documentElement.dataset[k] = v; };
 // async: without a background (updated add-on) sendMessage throws instead of rejecting
@@ -60,9 +64,9 @@ export default defineContentScript({
     let reqId = 0;
     // BUR-19: the page's open dialog, popover or fullscreen element that our host is inside of, while icon or bubble are there.
     let layer: Element | undefined;
-    // Not displayed any more: that layer (or one around it) was closed or removed, or only our host was. One observer for all of
-    // these, as there is no event for the last two.
-    let shown: ResizeObserver | undefined;
+    // The next two frames may bring a scroll event of our own making.
+    let settling = false;
+    let copying = false;
     let langsCache: { loc: string; list: ViewState['langs'] } | undefined;
 
     const view: ViewState = {
@@ -85,28 +89,52 @@ export default defineContentScript({
 
     const ensureUi = () => (uiP ??= (async () => {
       ui = await createShadowRootUi(ctx, {
-        name: 'burbuja-ui',
+        name: hostName(),
         position: 'inline',
         anchor: document.documentElement,
         append: 'last',
         mode: SHADOW_MODE,
         css: import.meta.env.BROWSER === 'firefox' ? css : css + noticeCss,
         isolateEvents: true,
-        onMount(container, shadow) {
-          // the user begins to select in the bubble itself
-          shadow.addEventListener('pointerdown', (e) => { if ((e.target as Element).closest('.body')) container.classList.remove('spanned'); });
-          for (const t of POINTER_AND_FOCUS) shadow.addEventListener(t, (e) => { if (layer) e.stopPropagation(); }, { passive: true });
+        onMount(container, shadow, host) {
+          // The user begins to select in the bubble itself. The page's selection goes first, as with any press on text: where it runs over
+          // our host, Chromium takes a press on our words for one on selected text and starts no new selection.
+          shadow.addEventListener('pointerdown', (e) => {
+            const at = e.target as Element;
+            if (container.classList.contains('own') || !at.closest('.body') || at.closest('a,button')) return;
+            document.getSelection()?.removeAllRanges();
+            container.classList.add('own');
+          });
+          for (const t of ISOLATED) {
+            // Our close button takes the host out of the layer in the middle of its own click, which still goes on to the dialog. One
+            // for each type: our Copy button makes a focusin in the middle of its click.
+            let began: Event | undefined;
+            shadow.addEventListener(t, (e) => { began = layer && e; }, { capture: true, passive: true });
+            shadow.addEventListener(t, (e) => { if (e === began) e.stopPropagation(); began = undefined; }, { passive: true });
+          }
+          // A label, a summary or a link around the page's dialog acts on our clicks also when it does not hear of them.
+          for (const t of ['click', 'auxclick']) shadow.addEventListener(t, (e) => { if (layer && !(e.target as Element).closest('a')) e.preventDefault(); }, { capture: true });
+          // Not displayed any more: the layer (or one around it) was closed or removed, or only our host was. One observer for all of
+          // these, as there is no event for the last two.
+          new ResizeObserver(() => { if (layer && !copying && !host.getClientRects().length) actions.close(); }).observe(host);
           container.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); actions.close(); } });
           return container;
         },
         onRemove(container) {
-          shown?.disconnect();
-          layer = undefined;
           if (container) render(null, container);
         },
       });
       ui.mount();
     })());
+
+    // The page closed the layer and opened it again at once: it is above our host then, and nothing was ever hidden for the observer.
+    // Not the events of the same names that components of the page send.
+    const reopened = (e: Event) => { if (e.isTrusted && e.target === layer && (e.type === 'close' || (e as ToggleEvent).oldState === 'open')) actions.close(); };
+    const setLayer = (to?: Element) => {
+      if (layer === to) return;
+      for (const t of ['close', 'toggle']) { layer?.removeEventListener(t, reopened); to?.addEventListener(t, reopened); }
+      layer = to;
+    };
 
     /**
      * Puts the host where a click reaches it, for a selection at `n`. While the page has a modal dialog, a popover or a fullscreen
@@ -115,29 +143,33 @@ export default defineContentScript({
      * Only when icon or bubble appear: a move restarts their animation and ends a drag.
      */
     const seat = (n?: Node) => {
-      const { shadowHost: host, shadow } = ui!;
-      const to = n && (layerOf(n) ?? focusedModal());
-      // a child of an element with a shadow root is displayed only where that has a slot for it
-      const parent = to ? to.shadowRoot ?? to : document.documentElement;
-      if (layer === to && host.parentNode === parent && (to ? host.matches(':popover-open') : host === parent.lastElementChild)) return spanned();
+      const { shadowHost: host, shadow, uiContainer } = ui!;
+      const page = document.documentElement;
+      const around = n && layerOf(n);
+      const to = around ?? (n && focusedModal());
+      // own: Chromium's document reports a selection in a shadow root of the page as none, see selectionchange below
+      uiContainer.classList.remove('own', 'still');
+      if (layer === to && (to ? host.matches(':popover-open') : host === page.lastElementChild)) return;
       const focused = shadow.activeElement as HTMLElement | null;
+      setLayer(to);
       host.removeAttribute('popover');
-      parent.append(host);
-      layer = to;
-      if (to) {
+      // to.shadowRoot: a child of an element with a shadow root is displayed only where that has a slot for it
+      if (!to || ![nest(to, around ? n! : to), to.shadowRoot ?? to].some((parent) => {
+        if (!parent) return false;
+        parent.append(host);
         host.setAttribute('popover', 'manual');
         try { host.showPopover(); } catch { /* removed or closed by the page's own beforetoggle listener */ }
-        if (!host.matches(':popover-open') || !host.getClientRects().length) return seat();
-        shown ??= new ResizeObserver(() => { if (layer && !host.getClientRects().length) actions.close(); });
-        shown.observe(host);
-      } else shown?.disconnect();
+        return host.matches(':popover-open') && host.getClientRects().length;
+      })) {
+        setLayer();
+        host.removeAttribute('popover');
+        page.append(host);
+      }
+      if (layer) {
+        settling = true;
+        requestAnimationFrame(() => requestAnimationFrame(() => { settling = false; }));
+      }
       focused?.focus({ preventScroll: true });
-      spanned();
-    };
-    /** Chromium paints the user's selection also over our words where it runs to the end of the dialog, as after a triple click. */
-    const spanned = () => {
-      const sel = layer && document.getSelection();
-      ui!.uiContainer.classList.toggle('spanned', !!sel && sel.rangeCount > 0 && sel.getRangeAt(0).intersectsNode(ui!.shadowHost));
     };
     /** Out of the page's layer as soon as nothing of us is shown there. */
     const leave = () => { if (layer && !view.panel && !view.icon) seat(); };
@@ -323,6 +355,29 @@ export default defineContentScript({
       iconTimer = window.setTimeout(hideIcon, ICON_TTL_MS);
     };
 
+    // Ctrl+A with the selection in the bubble selects the page in Zen, and the bubble's words are not part of that.
+    ctx.addEventListener(document, 'selectionchange', () => {
+      const own = ui?.uiContainer.classList;
+      if (!own?.contains('own')) return;
+      const s = document.getSelection();
+      if (s && !s.isCollapsed && !ui!.shadow.contains(s.anchorNode)) own.remove('own');
+    });
+
+    // Chromium writes our elements, with the names of all languages in the selects, into the HTML of a copy that runs over our host in
+    // the page's dialog, `user-select: none` or not (measured in Brave): only what is not displayed stays out. The copy is made when the
+    // event is over, before the next task. `still`: displayed again is no new bubble that pops up.
+    if (import.meta.env.BROWSER !== 'firefox') {
+      let gone: CSSStyleSheet | undefined;
+      ctx.addEventListener(window, 'copy', (e: ClipboardEvent) => {
+        if (!layer || copying || inOurUi(e) || ui!.uiContainer.classList.contains('own')) return;
+        if (!gone) (gone = new CSSStyleSheet()).replaceSync(':host { display: none !important; }');
+        copying = true;
+        ui!.uiContainer.classList.add('still');
+        ui!.shadow.adoptedStyleSheets = [gone];
+        setTimeout(() => { ui!.shadow.adoptedStyleSheets = []; copying = false; });
+      }, { capture: true });
+    }
+
     // a press that began in the bubble (a drag) may end over the page, e.g. when Esc removed the bubble meanwhile
     let ourPress = false;
     ctx.addEventListener(document, 'pointerdown', (e: PointerEvent) => {
@@ -350,15 +405,25 @@ export default defineContentScript({
       keyTimer = window.setTimeout(() => void check(), 250);
     }, { capture: true });
 
+    // The browser, or the page, would close the dialog with the same key press that closes the bubble in it: all of it is ours, with
+    // its repeats and its keyup. Not for the icon alone, which nobody opened.
+    let ourEsc = false;
     // window, not document: before the listeners that the page added to its document when it was loaded
     ctx.addEventListener(window, 'keydown', (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !(view.panel || view.icon)) return;
-      // The browser, or the page, would close the dialog with the same key press. Not for the icon alone, which nobody opened.
-      if (view.panel && layer) { e.preventDefault(); e.stopImmediatePropagation(); }
-      actions.close();
+      if (!e.isTrusted || e.key !== 'Escape') return;
+      if (!e.repeat) ourEsc = !!(view.panel && layer);
+      if (ourEsc) { e.preventDefault(); e.stopImmediatePropagation(); }
+      if (view.panel || view.icon) actions.close();
     }, { capture: true });
+    ctx.addEventListener(window, 'keyup', (e: KeyboardEvent) => {
+      if (!e.isTrusted || e.key !== 'Escape' || !ourEsc) return;
+      ourEsc = false;
+      e.stopImmediatePropagation();
+    }, { capture: true });
+    // the keyup goes to another window, tab or frame
+    ctx.addEventListener(window, 'blur', () => { ourEsc = false; });
 
-    ctx.addEventListener(window, 'scroll', () => { if (view.icon && !view.panel) hideIcon(); }, { capture: true, passive: true });
+    ctx.addEventListener(window, 'scroll', () => { if (view.icon && !view.panel && !settling) hideIcon(); }, { capture: true, passive: true });
 
     browser.runtime.onMessage.addListener((raw: unknown) => {
       const m = raw as CommandMsg;

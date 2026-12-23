@@ -31,6 +31,14 @@ export function noE2eBuild(file, js) {
     : [];
 }
 
+/** Built content script: a page that knows the name of our element before it exists gets our closed shadow root (hostName in index.tsx). */
+export function hostNameRandom(file, js) {
+  const names = js.match(/burbuja-ui.{0,3}/g) ?? [];
+  return names.length && names.every((n) => n === 'burbuja-ui-${')
+    ? []
+    : [`${file}: our element is named ${names.join(' and ') || 'something else'} — the name needs a random end in each page: with a known one the page defines that custom element first, and attachInternals() gives it our closed shadow root`];
+}
+
 /** storage.sync only in src/settings.ts: the DeepL key must never leave the device with the Firefox account. */
 export function syncOnlyInSettings(file, src) {
   return file !== 'src/settings.ts' && /storage\.sync\b/.test(src)
@@ -58,7 +66,7 @@ export function chromeManifest(m) {
   same('host_permissions', m.host_permissions, CHROME_HOSTS);
   same('content script matches', m.content_scripts?.flatMap((c) => c.matches), ['<all_urls>']);
   for (const k of ['optional_permissions', 'optional_host_permissions', 'externally_connectable', 'web_accessible_resources']) if (m[k]) out.push(`Chrome manifest: ${k} is set — nothing in Burbuja needs it, see docs/chrome-listing.md`);
-  if (m.minimum_chrome_version !== '124') out.push(`Chrome manifest: minimum_chrome_version is ${m.minimum_chrome_version}, expected 124 — AbortSignal.any needs 116, AbortSignal.timeout reports a TimeoutError from 124`);
+  if (m.minimum_chrome_version !== '140') out.push(`Chrome manifest: minimum_chrome_version is ${m.minimum_chrome_version}, expected 140 — older ones have no storage.local.setAccessLevel and the service worker does not start`);
   const keys = Object.values(m.commands ?? {}).flatMap((c) => Object.values(c.suggested_key ?? {}));
   if (!keys.length || keys.includes('Alt+Shift+T')) out.push(`Chrome manifest: the shortcut is ${keys.join() || 'missing'} — Alt+Shift+T is Chrome's own, the command would get no key at all (wxt.config.ts)`);
   return out;
@@ -185,7 +193,7 @@ function run() {
   for (const f of srcs) v.push(...syncOnlyInSettings(f, readFileSync(f, 'utf8')));
   for (const p of ['.output/firefox-mv2/content-scripts/content.js', '.output/chrome-mv3/content-scripts/content.js']) {
     const js = readFileSync(p, 'utf8');
-    v.push(...contentNoEngineHosts(p, js), ...noE2eBuild(p, js));
+    v.push(...contentNoEngineHosts(p, js), ...noE2eBuild(p, js), ...hostNameRandom(p, js));
   }
   const dir = '.output/firefox-mv2';
   v.push(...noHosts(`${dir}/content-scripts/content.js`, readFileSync(`${dir}/content-scripts/content.js`, 'utf8')));
@@ -216,7 +224,7 @@ function selfTest() {
   const pol = 'edge.microsoft.com\n## Español\nedge.microsoft.com';
   const ver = (approval_notes, rel = 'Burbuja 1.0.0.') => ({ license: 'MPL-2.0', approval_notes, release_notes: { 'en-US': rel } });
   const meta = (over = {}) => ({ name: { 'en-US': 'N' }, summary: { 'en-US': 'S' }, description: { 'en-US': 'D' }, categories: ['c'], version: ver('Burbuja 1.0.0'), ...over });
-  const cr = (over) => chromeManifest({ permissions: ['storage'], host_permissions: CHROME_HOSTS, content_scripts: [{ matches: ['<all_urls>'] }], minimum_chrome_version: '124', commands: { c: { suggested_key: { default: 'Alt+Shift+Y' } } }, ...over }).length;
+  const cr = (over) => chromeManifest({ permissions: ['storage'], host_permissions: CHROME_HOSTS, content_scripts: [{ matches: ['<all_urls>'] }], minimum_chrome_version: '140', commands: { c: { suggested_key: { default: 'Alt+Shift+Y' } } }, ...over }).length;
   const amo = (over, listing = 'N S D Burbuja 1.0.0') => amoMetadata(meta(over), listing, '1.0.0').length;
   const cases = [
     ['listedManifest bad update_url', listedManifest(gecko({ update_url: 'https://x/u.json' })).length === 1],
@@ -235,7 +243,7 @@ function selfTest() {
     ['chromeManifest bad permission missing', cr({ permissions: undefined }) === 1],
     ['chromeManifest bad extra host', cr({ host_permissions: [...CHROME_HOSTS, 'https://x.example/*'] }) === 1],
     ['chromeManifest bad optional host', cr({ optional_host_permissions: ['*://*/*'] }) === 1],
-    ['chromeManifest bad old Chrome', cr({ minimum_chrome_version: undefined }) === 1],
+    ['chromeManifest bad old Chrome', cr({ minimum_chrome_version: undefined }) === 1 && cr({ minimum_chrome_version: '139' }) === 1],
     ['chromeManifest bad shortcut', cr({ commands: { c: { suggested_key: { default: 'Alt+Shift+T' } } } }) === 1],
     ['chromeManifest bad shortcut on one system', cr({ commands: { c: { suggested_key: { default: 'Alt+Shift+Y', linux: 'Alt+Shift+T' } } } }) === 1],
     ['chromeManifest bad no shortcut', cr({ commands: {} }) === 1],
@@ -264,6 +272,10 @@ function selfTest() {
     ['contentNoEngineHosts good', contentNoEngineHosts('c.js', 'browser.runtime.sendMessage(m)').length === 0],
     ['noE2eBuild bad', noE2eBuild('c.js', 'document.documentElement.dataset.burbuja=`loaded`').length === 1],
     ['noE2eBuild good', noE2eBuild('c.js', 'e.dataset[t]=n').length === 0],
+    ['hostNameRandom bad fixed', hostNameRandom('c.js', 'name:`burbuja-ui`,position:`inline`').length === 1],
+    ['hostNameRandom bad one of two', hostNameRandom('c.js', 'x?`burbuja-ui`:`burbuja-ui-${f()}`').length === 1],
+    ['hostNameRandom bad renamed', hostNameRandom('c.js', 'name:`bubble-ui`').length === 1],
+    ['hostNameRandom good', hostNameRandom('c.js', 'name:`burbuja-ui-${crypto.getRandomValues(new Uint32Array(2)).join(`-`)}`').length === 0],
     ['syncOnlyInSettings bad', syncOnlyInSettings('entrypoints/options/main.tsx', 'browser.storage.sync.set({ deeplKey })').length === 1],
     ['syncOnlyInSettings good', syncOnlyInSettings('src/settings.ts', 'browser.storage.sync.get(SYNC_KEY)').length === 0],
     ['lintBaseline bad error', lintBaseline({ errors: [{ code: 'X', message: 'm' }], warnings: [] }, {}).length === 1],

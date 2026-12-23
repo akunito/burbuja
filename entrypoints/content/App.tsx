@@ -116,7 +116,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
   // Written straight to the element (its style prop is constant, so Preact never overwrites it): no render per pointermove.
   const put = () => {
     const el = ref.current;
-    if (!el) return;
+    if (!el?.offsetWidth) return;  // not displayed: the page's dialog with us in it was closed a moment ago
     const f = frame((el.getRootNode() as ShadowRoot).host);
     const m = moved.current;
     const w = el.offsetWidth * f.k, h = el.offsetHeight * f.k;

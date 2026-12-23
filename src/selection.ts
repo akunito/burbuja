@@ -34,16 +34,20 @@ export function pickSelection(doc: Document, opts: { ignoreEditable: boolean; ma
   if (opts.ignoreEditable && anchorEl && (anchorEl as HTMLElement).isContentEditable) return null;
   const text = sel.toString().trim();
   if (!text || text.length > opts.maxChars) return null;
-  let range = sel.getRangeAt(sel.rangeCount - 1);
+  const range = sel.getRangeAt(sel.rangeCount - 1);
+  let parts = [range];
   if (opts.host && range.intersectsNode(opts.host)) {
-    // Our host is in the page's dialog, after the text, and the selection runs to the end of it: the boxes of the bubble would count.
-    range = range.cloneRange();
-    range.setEndBefore(opts.host);
+    // Our host is in the page's dialog, maybe in the middle of the text: its box, at the corner of the window, would count.
+    const before = range.cloneRange(), after = range.cloneRange();
+    before.setEndBefore(opts.host);
+    after.setStartAfter(opts.host);
+    parts = [before, after].filter((r) => !r.collapsed && r.getClientRects().length);
+    if (!parts.length) return null;
   }
-  const rects = range.getClientRects();
-  const last = rects.length ? rects[rects.length - 1]! : range.getBoundingClientRect();
-  const all = range.getBoundingClientRect();
-  return { text, rect: { left: all.left, top: all.top, right: last.right, bottom: last.bottom }, node: anchor! };
+  const end = parts[parts.length - 1]!, rects = end.getClientRects();
+  const last = rects.length ? rects[rects.length - 1]! : end.getBoundingClientRect();
+  const all = parts.map((r) => r.getBoundingClientRect());
+  return { text, rect: { left: Math.min(...all.map((r) => r.left)), top: Math.min(...all.map((r) => r.top)), right: last.right, bottom: last.bottom }, node: anchor! };
 }
 
 /** Chromium shows a selection inside a shadow root as a collapsed one in front of its host; the root (if open) has the real one. */
@@ -57,12 +61,41 @@ function selectionOf(doc: Document): Selection | null {
   return sel;
 }
 
+/** Part of a text that the user edits, also what cannot be edited itself but is in the middle of one. */
+const inEditor = (e: Element) => (e as HTMLElement).isContentEditable || isTextInput(e) || !!e.closest('[contenteditable]:not([contenteditable="false" i])');
+
 /** The innermost open dialog, popover or fullscreen element of the page around `n`, also across slots and open shadow roots.
- *  Not one that is being edited: our host would become part of the user's text. */
+ *  Not one in an editor: our host would become part of the user's text, and be saved with it. The bubble then stays in the page:
+ *  behind the popover where they overlap, and out of reach under a modal dialog. */
 export function layerOf(n: Node | null | undefined, open = ':modal,:popover-open,:fullscreen'): Element | undefined {
   while (n && n !== document.documentElement) {
-    if (n.nodeType === 1 && (n as Element).matches(open) && !(n as HTMLElement).isContentEditable && !isTextInput(n as Element)) return n as Element;
-    n = (n as Element).assignedSlot ?? n.parentNode ?? (n as ShadowRoot).host;
+    if (n.nodeType === 1 && (n as Element).matches(open) && !inEditor(n as Element)) return n as Element;
+    n = around(n);
+  }
+}
+
+const around = (n: Node): Node | null => (n as Element).assignedSlot ?? n.parentNode ?? (n as ShadowRoot).host ?? null;
+
+// Pressed, named or hidden by the page together with what is in it; or its content is never shown.
+const UNFIT = 'a,button,label,summary,select,textarea,canvas,iframe,object,video,audio,progress,meter,svg,math,[title],[inert],[aria-hidden=true],[role=button],[role=link],[role=option],[role=tab],[role^=menuitem]';
+
+/**
+ * Where our host disturbs the page least inside of `layer`: an element with text and no element in it, the nearest one to `n`.
+ * A child more or less among other elements changes, wherever it is put, which of them the page's `:last-child`, `:first-child`,
+ * `:nth-child()`, `:only-child` or `+` mean, and the dialog jumps. In the text that the user selected, because what the page
+ * writes again is gone together with our host, and that text least likely while it is being read.
+ */
+export function nest(layer: Element, n: Node): Element | undefined {
+  const fits = (e: Element) => {
+    if (e.childElementCount || !e.textContent!.trim() || e.shadowRoot || e.localName.includes('-') || !(e as HTMLElement).checkVisibility() || inEditor(e)) return false;
+    const unfit = e.closest(UNFIT);
+    return !unfit || unfit.contains(layer);
+  };
+  for (let at: Node | null = n; at; at = around(at)) {
+    if (at.nodeType !== 1) continue;
+    if (fits(at as Element)) return at as Element;
+    for (const e of (at as Element).querySelectorAll('*')) if (fits(e)) return e;
+    if (at === layer) return;
   }
 }
 

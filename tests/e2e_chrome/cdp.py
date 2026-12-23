@@ -178,6 +178,7 @@ class Brave(WebDriver):
         self.sessions: dict[str, str] = {}
         self.mouse = (0, 0)
         self.buttons = 0
+        self.held = set()
         self.mods = 0
         self.last_click = (0.0, -9, -9, 0)
         v = self.cdp('Browser.getVersion', browser=True)
@@ -298,17 +299,17 @@ class Brave(WebDriver):
                 time.sleep(0.016)
         self.mouse = (x, y)
 
-    def _down(self):
+    def _down(self, button=0):
         t, x, y, n = self.last_click
         near = abs(x - self.mouse[0]) < 3 and abs(y - self.mouse[1]) < 3
         n = n + 1 if near and time.monotonic() - t < 0.4 else 1
         self.last_click = (time.monotonic(), *self.mouse, n)
-        self.buttons = 1
-        self._mouse('mousePressed', *self.mouse, 'left', n)
+        self.buttons = (1, 4, 2)[button]
+        self._mouse('mousePressed', *self.mouse, ('left', 'middle', 'right')[button], n)
 
-    def _up(self):
+    def _up(self, button=0):
         self.buttons = 0
-        self._mouse('mouseReleased', *self.mouse, 'left', self.last_click[3])
+        self._mouse('mouseReleased', *self.mouse, ('left', 'middle', 'right')[button], self.last_click[3])
 
     def click_at(self, x, y):
         self._move(x, y)
@@ -332,6 +333,9 @@ class Brave(WebDriver):
             p |= {'type': 'keyDown', 'text': text, 'unmodifiedText': text}
         else:
             p['type'] = 'rawKeyDown' if down else 'keyUp'
+        if down and ch in self.held:
+            p['autoRepeat'] = True
+        (self.held.add if down else self.held.discard)(ch)
         # without a native code Chromium keeps the event in the page: no browser or extension shortcut would see it
         self.cdp('Input.dispatchKeyEvent', p | {'nativeVirtualKeyCode': p['windowsVirtualKeyCode'], 'modifiers': self.mods})
 
@@ -367,9 +371,11 @@ class Brave(WebDriver):
                         x, y = x + self.mouse[0], y + self.mouse[1]
                     self._move(x, y, a.get('duration') or 0)
                 elif kind == 'pointerDown':
-                    self._down()
+                    self._down(a.get('button', 0))
                 elif kind == 'pointerUp':
-                    self._up()
+                    self._up(a.get('button', 0))
+                elif kind == 'scroll':
+                    self.cdp('Input.dispatchMouseEvent', {'type': 'mouseWheel', 'x': a['x'], 'y': a['y'], 'deltaX': a['deltaX'], 'deltaY': a['deltaY'], 'modifiers': self.mods, 'pointerType': 'mouse'})
                 elif kind in ('keyDown', 'keyUp'):
                     self._key(a['value'], kind == 'keyDown')
                 else:
@@ -436,9 +442,12 @@ class Brave(WebDriver):
             if self.buttons:
                 self._up()
             self.mods = 0
+            self.held.clear()
             return None
         if c == C.W3C_GET_CURRENT_WINDOW_HANDLE:
             return self.target
+        if c == C.W3C_GET_WINDOW_HANDLES:
+            return [t['targetId'] for t in self.targets('page')]
         if c == C.NEW_WINDOW:
             return {'handle': self.cdp('Target.createTarget', {'url': 'about:blank'}, browser=True)['targetId'], 'type': 'tab'}
         if c == C.SWITCH_TO_WINDOW:
