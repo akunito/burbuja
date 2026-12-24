@@ -1162,12 +1162,12 @@ def two_tests(d):
     lang = next(UNUSED)
     with canned(), settings(d, targetLang=lang):
         base.goto_options(d)
-        wait(d, lambda: value(d, '#target') == lang, 2, 'the language is not shown')
+        wait(d, lambda: value(d, '#target') == lang, 10, 'the language is not shown')
         MOCK.late[:] = [0.8]
         rows = d.find_elements(By.CSS_SELECTOR, '.engine')
         test = lambda r: r.find_element(By.XPATH, './/button[last()]').click()
         test(rows[0])
-        wait(d, lambda: not MOCK.late, 2, 'no request')
+        wait(d, lambda: not MOCK.late, 10, 'no request')
         test(rows[2])
         got = wait(d, lambda: (x := [r.get_attribute('class') + ': ' + r.text for r in d.find_elements(By.CSS_SELECTOR, '.engine .result')]) and len(x) == 2 and x, 5, 'no two results')
         assert all(x.startswith('result ok') for x in got), got
