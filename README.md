@@ -1,12 +1,13 @@
 <h1 align="center">Burbuja</h1>
 
 <p align="center">
-  Translate selected text in a bubble, in <b>Firefox</b> and <b>Zen</b>, and in <b>Chrome</b> and <b>Brave</b> if you build it.<br>
+  Translate selected text in a bubble, in <b>Firefox</b> and <b>Zen</b>, and in <b>Chrome</b> and <b>Brave</b>.<br>
   Select text on any page, click the small icon, read the translation. Dark by default, no account, no telemetry.
 </p>
 
 <p align="center">
   <a href="https://github.com/akunito/burbuja/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/github/v/release/akunito/burbuja?label=download&color=6ea8ff&style=for-the-badge"></a>
+  <a href="https://chromewebstore.google.com/detail/burbuja/bikbfckafaadibncbjhbpljfbddojpnj"><img alt="Chrome Web Store" src="https://img.shields.io/chrome-web-store/v/bikbfckafaadibncbjhbpljfbddojpnj?label=Chrome%20Web%20Store&color=6ea8ff&style=for-the-badge"></a>
   <img alt="Firefox 140+ and Zen" src="https://img.shields.io/badge/Firefox%20140%2B%20%C2%B7%20Zen-1b1f2a?style=for-the-badge">
   <img alt="Signed by Mozilla" src="https://img.shields.io/badge/signed-AMO%20unlisted-1b1f2a?style=for-the-badge">
   <a href="LICENSE"><img alt="License: MPL-2.0" src="https://img.shields.io/badge/license-MPL--2.0-3dd68c?style=for-the-badge"></a>
@@ -33,7 +34,7 @@ Licence: **MPL-2.0**, the same as the projects the engine code comes from.
 **[⬇ Latest release](https://github.com/akunito/burbuja/releases/latest)**
 
 - **Firefox / Zen**: `burbuja-<version>.xpi`, signed by Mozilla (AMO, unlisted). This is the one to install.
-- **Chrome / Brave**: not in the Chrome Web Store yet. Until then, [build it](#building-from-source).
+- **Chrome / Brave**: [Burbuja in the Chrome Web Store](https://chromewebstore.google.com/detail/burbuja/bikbfckafaadibncbjhbpljfbddojpnj).
 
 ## Features
 
@@ -60,6 +61,10 @@ Licence: **MPL-2.0**, the same as the projects the engine code comes from.
 ### From addons.mozilla.org
 
 Not available yet: the listing on addons.mozilla.org is being prepared. When it is published, its link will be here and that will be the way to install Burbuja; until then use the signed file below. A Burbuja installed from the signed file moves to the addons.mozilla.org version by itself and keeps its settings.
+
+### From the Chrome Web Store
+
+In Chrome or Brave, open [Burbuja's page](https://chromewebstore.google.com/detail/burbuja/bikbfckafaadibncbjhbpljfbddojpnj) and press *Add*. Reload the tabs that were already open. Updates arrive by themselves.
 
 ### From the signed file
 
