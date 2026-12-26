@@ -5,6 +5,11 @@
         {
           "version": "0.1.0",
           "update_link": "https://github.com/akunito/burbuja/releases/download/v0.1.0/burbuja-0.1.0.xpi"
+        },
+        {
+          "version": "0.3.0",
+          "update_link": "https://addons.mozilla.org/firefox/downloads/file/5458027/burbuja_translate-0.3.0.xpi",
+          "update_hash": "sha256:564cf59fda331891d4fa74d858d3df3bc2dc6a4bfcfb1ce4a124237cd41dbf82"
         }
       ]
     }
