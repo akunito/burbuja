@@ -6,11 +6,12 @@ export type EngineId = 'google' | 'google-gtx' | 'bing' | 'deepl';
 export const ENGINE_IDS: readonly EngineId[] = ['google', 'google-gtx', 'bing', 'deepl'];
 
 export type ErrorKind =
-  | 'network' | 'timeout' | 'rate_limited' | 'auth' | 'unsupported_lang' | 'bad_response' | 'empty'
+  | 'network' | 'timeout' | 'rate_limited' | 'auth' | 'quota' | 'unsupported_lang' | 'bad_response' | 'empty'
   | 'not_configured' | 'needs_permission' | 'aborted' | 'http' | 'identical' | 'backoff';
 
 export class EngineError extends Error {
-  constructor(public kind: ErrorKind, public status = 0) {
+  /** waitMs: how long the engine asks to be left alone (Retry-After). */
+  constructor(public kind: ErrorKind, public status = 0, public waitMs?: number) {
     super(status ? `${kind} (${status})` : kind);
   }
 }
@@ -40,10 +41,18 @@ export interface Engine {
   translate(req: EngineRequest, signal: AbortSignal): Promise<EngineResult>;
 }
 
+/** Whole seconds or an HTTP date, which is exactly what toUTCString() writes: Date.parse alone also reads "soon 2030". An hour at most. */
+function retryAfter(v: string | null): number | undefined {
+  if (!v) return;
+  const at = new Date(v);
+  const ms = /^\d+$/.test(v) ? +v * 1000 : at.toUTCString() === v ? +at - Date.now() : 0;
+  return ms > 0 ? Math.min(ms, 3_600_000) : undefined;
+}
+
 /** Shared HTTP→ErrorKind mapping. 400 means "unsupported language" only where the adapter says so. */
-export function httpError(status: number): EngineError {
-  if (status === 429 || status === 503) return new EngineError('rate_limited', status);
-  if (status === 401 || status === 403 || status === 456) return new EngineError('auth', status);
+export function httpError({ status, headers }: Response): EngineError {
+  if (status === 429 || status === 503 || status === 529) return new EngineError('rate_limited', status, retryAfter(headers.get('Retry-After')));
+  if (status === 401 || status === 403) return new EngineError('auth', status);
   return new EngineError('http', status);
 }
 

@@ -57,6 +57,14 @@
       }
     }
   },
+  "uiInstead": {
+    "message": "Tym razem odpowiedział $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
   "uiLoading": {
     "message": "Tłumaczenie…"
   },
@@ -104,6 +112,9 @@
   },
   "errAuth": {
     "message": "klucz odrzucony"
+  },
+  "errQuota": {
+    "message": "Twój klucz osiągnął limit znaków. Dopóki ten limit nie zostanie zwiększony lub odnowiony, musi odpowiadać inny silnik. Silniki wybierasz w ustawieniach."
   },
   "errUnsupportedLang": {
     "message": "język nieobsługiwany"
@@ -185,7 +196,10 @@
     "message": "Klucz API DeepL"
   },
   "optDeepLHelp": {
-    "message": "Darmowe klucze (kończące się na :fx) dają 500 000 znaków miesięcznie. Klucz jest zapisywany tylko na tym urządzeniu i wysyłany tylko do DeepL."
+    "message": "Darmowe klucze (kończące się na :fx) mają limit znaków, ustalony przez DeepL. Klucz jest zapisywany tylko na tym urządzeniu i wysyłany tylko do DeepL."
+  },
+  "optDeepLPrivacy": {
+    "message": "Przy darmowym kluczu DeepL może trwale przechowywać Twoje teksty i używać ich do trenowania swoich systemów: nie używaj go do tekstów osobistych ani poufnych. Przy płatnym kluczu nie robi ani jednego, ani drugiego."
   },
   "optDeepLConsent": {
     "message": "DeepL nie działa, dopóki nie naciśniesz Zapisz i nie zezwolisz na wysyłanie klucza do DeepL."

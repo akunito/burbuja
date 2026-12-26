@@ -129,10 +129,10 @@ export function summaries(byLocale, listing) {
   return out;
 }
 
-/** The test instructions are pasted into the dashboard as they are. */
-export function testInstructions(listing, version) {
-  const text = /\n## Test instructions\n[\s\S]*?```text\n([\s\S]*?)\n```/.exec(listing)?.[1] ?? '';
-  return text.endsWith(`/tree/v${version}`) && !/<\w/.test(text) ? [] : [`docs/chrome-listing.md: the test instructions must end with the link to the source of v${version} and have nothing left to fill in`];
+/** What the reviewer of the Chrome Web Store reads (docs/chrome-test-steps.md). */
+export function testInstructions(steps, version) {
+  const text = /```text\n([\s\S]*?)\n```/.exec(steps)?.[1] ?? '';
+  return text.endsWith(`/tree/v${version}`) && !/<\w/.test(text) ? [] : [`docs/chrome-test-steps.md: the test instructions must end with the link to the source of v${version} and have nothing left to fill in`];
 }
 
 /** Chrome: the user agrees on our own page only, below the full notice. In the bubble the page around could get the click. */
@@ -232,6 +232,14 @@ export function lintBaseline(report, baseline) {
   return out;
 }
 
+// UTF-8, SHA-256… are written like ticket numbers.
+const TICKET = /\b(?!(?:UTF|SHA|ISO|RFC|MPL|CVE|WMT|BSD|NTREX|GPL|HTTP)-)[A-Z]{2,5}-\d{1,4}\b/;
+const PRIVATE_URL = /:\/\/(?:[\w-]+\.)*(?:akunito\.com|[\w-]+\.(?:local|lan|ts\.net))\b|\b(?:192\.168|10\.\d+|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d+\.\d+\b|\/home\/(?!me\b)\w/;
+/** The repo is public: no ticket numbers, no private addresses. Says where, not what: this output is in public CI logs. */
+export function privateNames(file, text) {
+  return text.split('\n').flatMap((l, i) => (TICKET.test(l) || PRIVATE_URL.test(l) ? [`${file}:${i + 1}: a ticket number or a private address — say it in words, the repo is public`] : []));
+}
+
 function walk(dir) {
   const out = [];
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -244,6 +252,9 @@ function walk(dir) {
 
 function run() {
   const v = [];
+  for (const f of execFileSync('git', ['ls-files', '-co', '--exclude-standard'], { encoding: 'utf8' }).split('\n')) {
+    if (/\.(md|m?[jt]sx?|py|css|html|json|ya?ml)$|^scripts\/\w+$/.test(f) && !/^package-lock|\/fixtures\//.test(f)) v.push(...privateNames(f, readFileSync(f, 'utf8')));
+  }
   const css = readdirSync('entrypoints/content').filter((n) => n.endsWith('.css'));
   if (!css.length) v.push('no CSS in entrypoints/content — point pxOnly in scripts/checks.mjs at where the bubble CSS lives');
   for (const f of css) {
@@ -266,7 +277,7 @@ function run() {
   const chrome = JSON.parse(readFileSync('.output/chrome-mv3/manifest.json', 'utf8'));
   v.push(...chromeManifest(chrome), ...framesInManifest('Chrome', chrome), ...framesInManifest('Firefox', manifest));
   v.push(...summaries(Object.fromEntries(Object.entries(locales).map(([l, m]) => [l, m.extDescription.message])), readFileSync('docs/chrome-listing.md', 'utf8')));
-  v.push(...testInstructions(readFileSync('docs/chrome-listing.md', 'utf8'), JSON.parse(readFileSync('package.json', 'utf8')).version));
+  v.push(...testInstructions(readFileSync('docs/chrome-test-steps.md', 'utf8'), JSON.parse(readFileSync('package.json', 'utf8')).version));
   const halves = (d) => ({ 'background.js': readFileSync(`.output/${d}/background.js`, 'utf8'), 'content.js': readFileSync(`.output/${d}/content-scripts/content.js`, 'utf8') });
   const options = readdirSync(`${dir}/chunks`).map((n) => readFileSync(`${dir}/chunks/${n}`, 'utf8')).join('\n');
   const own = halves('chrome-mv3');
@@ -295,7 +306,7 @@ function selfTest() {
   const cr = (over) => chromeManifest({ permissions: ['storage'], host_permissions: CHROME_HOSTS, content_scripts: [{ matches: ['<all_urls>'] }], minimum_chrome_version: '140', commands: { c: { suggested_key: { default: 'Alt+Shift+Y' } } }, ...over }).length;
   const amo = (over, listing = 'N S D Burbuja 1.0.0') => amoMetadata(meta(over), listing, '1.0.0').length;
   const loc = (...keys) => Object.fromEntries(keys.map((k) => [k, { message: 'x' }]));
-  const instr = (text) => testInstructions(`\n## Test instructions\n\n\`\`\`text\n${text}\n\`\`\`\n`, '1.0.0');
+  const instr = (text) => testInstructions(`# Testing\n\n\`\`\`text\n${text}\n\`\`\`\n`, '1.0.0');
   const notice = (message) => Object.fromEntries(['en', 'es', 'pl'].map((l) => [l, { uiConsent: { message } }]));
   const cases = [
     ['listedManifest bad update_url', listedManifest(gecko({ update_url: 'https://x/u.json' })).length === 1],
@@ -321,6 +332,8 @@ function selfTest() {
     ['summaries good', summaries({ en: 'S'.repeat(132) }, 'S'.repeat(132)).length === 0],
     ['summaries bad long', summaries({ en: 'S'.repeat(133) }, 'S'.repeat(133)).length === 1],
     ['summaries bad not in the listing', summaries({ en: 'S' }, 'T').length === 1],
+    ['privateNames good', privateNames('f', 'UTF-8, SHA-256, burbuja@akunito.com, storage.local, /home/me').length === 0],
+    ['privateNames bad', ['see ' + 'AB' + '-12', 'http:/' + '/x.y.local/', '192' + '.168.1.2', '/home' + '/someone'].every((t) => privateNames('f', `a\n${t}`)[0]?.startsWith('f:2:'))],
     ['testInstructions good', instr('x tree https://h/tree/v1.0.0').length === 0],
     ['testInstructions bad another version', instr('https://h/tree/v0.9.0').length === 1 && instr('https://h/tree/v1.0.0.1').length === 1],
     ['testInstructions bad placeholder', instr('Key: <add it> https://h/tree/v1.0.0').length === 1],

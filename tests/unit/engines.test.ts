@@ -110,4 +110,22 @@ describe('deepl', () => {
     mockFetch(() => [403, fixture('deepl-badkey.txt')]);
     expect(await kindOf(makeDeepL(() => 'bad:fx').translate({ text: 'hi', from: 'auto', to: 'es' }, signal()))).toBe('auth');
   });
+  it.each([['k:fx', 456, 'quota'], ['k', 456, 'quota'], ['k:fx', 401, 'auth'], ['k:fx', 403, 'auth'], ['k:fx', 429, 'rate_limited'], ['k:fx', 529, 'rate_limited'], ['k:fx', 500, 'http']])('key %s, %i → %s', async (key, status, kind) => {
+    mockFetch(() => [status, '{"message":"Quota Exceeded"}']);
+    expect(await kindOf(makeDeepL(() => key).translate({ text: 'hi', from: 'auto', to: 'es' }, signal()))).toBe(kind);
+  });
+  it.each([['7', 7_000], ['99999', 3_600_000], ['0', undefined], ['soon', undefined], ['soon 2099', undefined], ['7.5', undefined], ['-5', undefined], ['120, 120', undefined], ['2099-12-31', undefined], ['Mon, 31 Feb 2099 00:00:00 GMT', undefined], ['Thu, 01 Jan 1970 00:00:00 GMT', undefined], [new Date(4e12).toUTCString(), 3_600_000], [undefined, undefined], [new Date(Date.now() + 20_000).toUTCString(), 20_000]])('429 with Retry-After %s', async (after, ms) => {
+    vi.stubGlobal('fetch', async () => new Response('', { status: 429, headers: after ? { 'Retry-After': after } : {} }));
+    const e = await makeDeepL(() => 'k:fx').translate({ text: 'hi', from: 'auto', to: 'es' }, signal()).catch((x) => x);
+    if (ms === 20_000) expect(Math.abs(e.waitMs - ms)).toBeLessThan(2_000);
+    else expect(e.waitMs).toBe(ms);
+  });
+  it('no connection is not a used up quota', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('NetworkError')));
+    expect(await kindOf(makeDeepL(() => 'k:fx').translate({ text: 'hi', from: 'auto', to: 'es' }, signal()))).toBe('network');
+  });
+  it.each([['google', googlePa], ['google-gtx', googleGtx], ['bing', bing]])('456 from %s says nothing about a key', async (_id, engine) => {
+    mockFetch(() => [456, '']);
+    expect(await kindOf(engine.translate({ text: 'hi', from: 'auto', to: 'es' }, signal()))).toBe('http');
+  });
 });

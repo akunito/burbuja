@@ -36,7 +36,10 @@ export function makeDeepL(getKey: () => string, blocked: () => boolean = () => f
         headers: { Authorization: `DeepL-Auth-Key ${key}` },
         body,
       }, signal);
-      if (!res.ok) throw httpError(res.status);
+      // DeepL's own status, not in the shared mapping: from another engine it would speak of a key that is not there. The same for
+      // every limit: characters of the plan (those of the free Developer plan never renew), cost control, limit of the key.
+      if (res.status === 456) throw new EngineError('quota', 456);
+      if (!res.ok) throw httpError(res);
       const j = (await res.json().catch(() => null)) as DeepLResponse | null;
       const t = j?.translations?.[0];
       if (typeof t?.text !== 'string') throw new EngineError('bad_response');

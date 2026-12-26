@@ -43,7 +43,7 @@ export const googlePa: Engine = {
       const wantDict = isSingleWord(text);
       if (wantDict) p.append('data_types', 'BILINGUAL_DICTIONARY_FULL');
       const res = await doFetch(`https://translate-pa.googleapis.com/v1/translate?${p}`, {}, signal);
-      if (!res.ok) throw httpError(res.status);
+      if (!res.ok) throw httpError(res);
       const j = (await res.json().catch(() => null)) as PaResponse | null;
       if (!j || typeof j.translation !== 'string') throw new EngineError('bad_response');
       if (wantDict && j.bilingualDictionary?.length) {
@@ -81,7 +81,7 @@ export const googleGtx: Engine = {
       p.append('dj', '1');
       p.append('q', text);
       const res = await doFetch(`https://translate.googleapis.com/translate_a/single?${p}`, {}, signal);
-      if (!res.ok) throw httpError(res.status);
+      if (!res.ok) throw httpError(res);
       const j = (await res.json().catch(() => null)) as GtxResponse | null;
       if (!j || !Array.isArray(j.sentences)) throw new EngineError('bad_response');
       let out = '';

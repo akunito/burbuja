@@ -1,6 +1,6 @@
 # Burbuja
 
-Selection-translation bubble for Firefox/Zen and Chrome/Brave: WXT + TypeScript + Preact, Firefox MV2 and Chrome MV3 build. Plane project BUR. Plan and measured endpoint facts: `docs/plans/implementation.md`. Public repo: no personal data in code, fixtures or commit messages.
+Selection-translation bubble for Firefox/Zen and Chrome/Brave: WXT + TypeScript + Preact, Firefox MV2 and Chrome MV3 build. Plan and measured endpoint facts: `docs/plans/implementation.md`. Public repo: no personal data, ticket numbers, machine names or private addresses in code, docs, fixtures or commit messages (`privateNames` in `scripts/checks.mjs` finds ticket numbers and addresses).
 
 ## Gate
 
@@ -8,7 +8,7 @@ Selection-translation bubble for Firefox/Zen and Chrome/Brave: WXT + TypeScript 
 
 ## Verify on the real surface
 
-The real surface is the built add-on in Zen. `./scripts/e2e [case…]` installs the WXT_E2E build into the host's Zen (headless, throwaway profile, in docker; DESK/X13) and drives real input: select text → icon → bubble → translation, the options page, the engine fallback.
+The real surface is the built add-on in Zen. `./scripts/e2e [case…]` installs the WXT_E2E build into the host's Zen (headless, throwaway profile, in docker; needs a Linux machine with Zen and Brave from Nix) and drives real input: select text → icon → bubble → translation, the options page, the engine fallback.
 
 - Engines: `E2E_ENGINES=replay` (default, `tests/e2e/fixtures/engines.json`, container without network), `live` (real Google/Bing: the explicit live check before a release or after a breakage report), `record` (live, and rewrites the fixture; review its diff). `E2E_BLOCK_GOOGLE=1` makes Google unreachable, so Bing must answer. `./scripts/npm run smoke` is the live engine canary without a browser.
 - New or changed behaviour: add a case to `tests/e2e/cases.py` or `cases_more.py` (and to its `ALL`), show it failing, then passing. Both files run in both browsers; what a browser does its own way is a function that `setup()` in `tests/e2e_chrome/cases.py` replaces. `MOCK.fail`, `.hang` and `.late` make an engine fail, hang or answer late; `MOCK.seen` and `.full` are the requests. `E2E_NO_BUILD=1` tests the build that is already there, `E2E_CPUS=2` leaves the machine more air (4 by default).
@@ -16,7 +16,7 @@ The real surface is the built add-on in Zen. `./scripts/e2e [case…]` installs 
 - After an e2e run `.output/` holds the WXT_E2E build (open shadow root): rebuild with `./scripts/npm run build` before loading or zipping `.output` by hand. The gate rebuilds first and refuses a build made with `WXT_E2E` set.
 - The closed shadow root is no security boundary: in Firefox events give the page its nodes (`originalTarget`, `explicitOriginalTarget`, `rangeParent`). Every handler of a control goes through `actions.meant()` (`entrypoints/content/index.tsx`): trusted, a click inside of the box where we have put icon, bubble or menu, a key only on a control that the user went to (`actions.went()`, for a key that presses nothing). A bubble that opens leaves the focus in the page (`tabGoesIn`: the next Tab goes in); only `Ask` takes it, in Chrome before the consent. A new control does the same, and nothing secret goes into the root. The e2e builds have an open root and cannot see this: `E2E_MODULE=tests.e2e.closed ./scripts/e2e` and `E2E_MODULE=tests.e2e_chrome.closed ./scripts/e2e-chrome`, with `E2E_NO_BUILD=1` after `./scripts/npm run build`, run `pages/greedy.html` against the release builds.
 - The shortcut translates in one frame: the background asks the top one, which answers with the frame that the user was in last (`command()` in `entrypoints/content/index.tsx`). A test that sends the command itself does both steps (`command_page`).
-- Not automatable, ask Diego: real TTS playback (Web Audio stays suspended in the container) and the signed install in his Zen. Dev builds go in a separate Zen profile, never the one with the signed install (README FAQ).
+- Not automatable, ask the owner: real TTS playback (Web Audio stays suspended in the container) and the signed install in the owner's Zen. Dev builds go in a separate Zen profile, never the one with the signed install (README FAQ).
 
 ### Chrome build in Brave
 
@@ -35,4 +35,4 @@ The real surface is the built add-on in Zen. `./scripts/e2e [case…]` installs 
 
 0.2.0 is the first version prepared as a listed AMO add-on, without `update_url` (0.1.0 was signed unlisted). `scripts/release` (`--dry-run` first) submits; whole procedure and listing texts in `docs/amo-listing.md`, what is sent in `docs/amo-metadata.json`. Per version: bump `package.json` + lock, `release_notes` and `approval_notes` (both start with "Burbuja X.Y.Z", the gate checks it), tag `vX.Y.Z`. A new host or data type goes into the manifest, `docs/privacy-policy.md` (EN + ES) and the listing together. `.github/workflows/release.yml` does the same when a `v*` tag is pushed (Actions run since 2026-12-12): pushing the tag IS the submission, so ask the owner before pushing it.
 
-Chrome Web Store: same version and commit, listing texts and procedure in `docs/chrome-listing.md`. `scripts/release-chrome --dry-run` makes and checks the zip; the upload is by hand. Nothing published there yet. After a change in the look of the bubble or the options run `scripts/store-images` and look at every picture.
+Chrome Web Store: same version and commit, listing texts and procedure in `docs/chrome-listing.md`. `scripts/release-chrome --dry-run` makes and checks the zip; the upload is by hand. 0.3.0 has been public there since 2026-12-25. After a change in the look of the bubble or the options run `scripts/store-images` and look at every picture.

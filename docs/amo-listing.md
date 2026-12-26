@@ -89,7 +89,7 @@ Target language (your browser's language by default) and a second language for t
 
 **What is sent, and to whom**
 
-When you ask for a translation, the selected text and the two languages go to the engine that translates it: Google, Microsoft (Bing) or DeepL. If one fails, the text goes to the next one. When you press listen, the translation goes to Google's text-to-speech. If that does not work, or you switch both Google engines off, your browser's own voices read it (some of them can be online ones). Nothing is sent before you ask, and the page's address is never sent. If you save a DeepL key, Firefox asks for your permission and the key goes only to DeepL. The developer receives nothing: Burbuja has no server, no account and no telemetry.
+When you ask for a translation, the selected text and the two languages go to the engine that translates it: Google, Microsoft (Bing) or DeepL. If one fails, the text goes to the next one. When you press listen, the translation goes to Google's text-to-speech. If that does not work, or you switch both Google engines off, your browser's own voices read it (some of them can be online ones). Nothing is sent before you ask, and the page's address is never sent. If you save a DeepL key, Firefox asks for your permission and the key goes only to DeepL. With a free DeepL key, DeepL may keep your texts permanently and use them to train its systems, and its terms do not allow personal data: do not use such a key for personal or confidential text. The developer receives nothing: Burbuja has no server, no account and no telemetry.
 
 [Privacy policy](https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md)
 
@@ -133,7 +133,7 @@ Idioma de destino (por defecto el del navegador) y un segundo idioma para el tex
 
 **Qué se envía y a quién**
 
-Cuando pides una traducción, el texto seleccionado y los dos idiomas van al motor que lo traduce: Google, Microsoft (Bing) o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción va a la voz de Google. Si no funciona, o desactivas los dos motores de Google, la leen las voces de tu navegador (algunas pueden ser en línea). No se envía nada antes de que lo pidas, y nunca se envía la dirección de la página. Si guardas una clave de DeepL, Firefox te pide permiso y la clave va solo a DeepL. El desarrollador no recibe nada: Burbuja no tiene servidor, ni cuenta, ni telemetría.
+Cuando pides una traducción, el texto seleccionado y los dos idiomas van al motor que lo traduce: Google, Microsoft (Bing) o DeepL. Si uno falla, el texto va al siguiente. Cuando pulsas escuchar, la traducción va a la voz de Google. Si no funciona, o desactivas los dos motores de Google, la leen las voces de tu navegador (algunas pueden ser en línea). No se envía nada antes de que lo pidas, y nunca se envía la dirección de la página. Si guardas una clave de DeepL, Firefox te pide permiso y la clave va solo a DeepL. Con una clave gratuita de DeepL, DeepL puede guardar tus textos para siempre y usarlos para entrenar sus sistemas, y sus condiciones no admiten datos personales: no uses una clave así con textos personales o confidenciales. El desarrollador no recibe nada: Burbuja no tiene servidor, ni cuenta, ni telemetría.
 
 [Política de privacidad](https://github.com/akunito/burbuja/blob/main/docs/privacy-policy.md#español)
 
@@ -154,14 +154,15 @@ Las mismas cinco y en el mismo orden. Textos:
 Update the version in the first line for every submission.
 
 ````text
-Burbuja 0.3.0, the first listed version: please read it as a new add-on. 0.1.0 was self-distributed; 0.2.0 was never public or reviewed. Permissions, hosts and data types are still the same as in it.
+Burbuja 0.3.1. 0.3.0 is the first listed version: if it has not been reviewed yet, please read this one as a new add-on. Permissions, hosts and data types are the same in both.
 
-SINCE 0.2.0 (only useful if you have its files)
-- Text-to-speech asks with client=gtx, before client=dict-chrome-ex; same host and data.
-- The bubble can be dragged. In an open dialog, popover or fullscreen element of the page our host element is placed inside it.
-- The shortcut translates only in the frame the user is in, before in every frame with a selection.
-- Excluded sites also cover their about:blank and srcdoc frames, and can be typed as addresses.
-- The sources also build a Chrome version; its data notice is not in this package.
+SINCE 0.3.0
+- DeepL's status 456 (character limit) has its own message. DeepL is then asked again only after an hour, by choice in the bubble, by Test, or by Retry if no other engine answers. storage.session keeps that time and 4 bytes of a hash of the key.
+- Retry waits for a 429's Retry-After, kept in memory only.
+- Options say what a free DeepL key means for privacy.
+- Keyboard: Tab goes into the bubble after the shortcut, arrow keys in the engine menu.
+- Listen reads long texts in parts, same host.
+- Fixes for frames, scrolling and excluded addresses.
 
 TEST (no account needed)
 1. Open a page with foreign text, for example https://pl.wikipedia.org/wiki/Krak%C3%B3w

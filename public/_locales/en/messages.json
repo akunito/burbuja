@@ -57,6 +57,14 @@
       }
     }
   },
+  "uiInstead": {
+    "message": "$P1$ answered this time.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
   "uiLoading": {
     "message": "Translating…"
   },
@@ -104,6 +112,9 @@
   },
   "errAuth": {
     "message": "key rejected"
+  },
+  "errQuota": {
+    "message": "your key has reached its character limit. Until that limit is raised or renewed, another engine has to answer. You choose the engines in the settings."
   },
   "errUnsupportedLang": {
     "message": "language not supported"
@@ -185,7 +196,10 @@
     "message": "DeepL API key"
   },
   "optDeepLHelp": {
-    "message": "Free keys (ending in :fx) give 500,000 characters a month. Stored only on this device, sent only to DeepL."
+    "message": "Free keys (ending in :fx) have a character limit, set by DeepL. Stored only on this device, sent only to DeepL."
+  },
+  "optDeepLPrivacy": {
+    "message": "With a free key, DeepL may keep your texts permanently and use them to train its systems: do not use it for personal or confidential text. With a paid key it does neither."
   },
   "optDeepLConsent": {
     "message": "DeepL stays off until you press Save and allow the key to be sent to DeepL."

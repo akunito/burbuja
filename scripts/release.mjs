@@ -50,7 +50,7 @@ try {
   run('unzip', ['-q', sources, '-d', join(tmp, 'src')]);
   run('unzip', ['-q', pkg, '-d', join(tmp, 'pkg')]);
   run('npm', ['ci', '--no-audit', '--no-fund'], join(tmp, 'src'));
-  run('npx', ['wxt', 'build', '-b', 'firefox'], join(tmp, 'src'));
+  run('npm', ['run', '-s', 'build-for-amo'], join(tmp, 'src'));  // the script that AMO's own builder looks for
   const rebuilt = join(tmp, 'src', DIR);
   const list = files(rebuilt);
   for (const [name, dir] of [['package', join(tmp, 'pkg')], [DIR, DIR]]) {

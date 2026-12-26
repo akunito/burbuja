@@ -3,14 +3,14 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { type Browser, browser } from 'wxt/browser';
-import { type ChainResult, Translator } from '../src/engines/chain';
+import { type ChainResult, type Pause, Translator } from '../src/engines/chain';
 import { bing } from '../src/engines/bing';
 import { makeDeepL } from '../src/engines/deepl';
 import { googleGtx, googlePa } from '../src/engines/google';
 import type { Engine, EngineId } from '../src/engines/types';
 import { defaultTarget } from '../src/langs';
 import type { CommandMsg, CommandReply, LastMsg, NeedsConsent, ToBackground, TranslateReply, TtsReply } from '../src/messages';
-import { CONSENT_KEY, CONSENT_VERSION, DEEPL_KEY, enabledEngines, hasKeyConsent, liveSettings, loadDeepLKey } from '../src/settings';
+import { CONSENT_KEY, CONSENT_VERSION, DEEPL_KEY, enabledEngines, hasKeyConsent, keyTag, liveSettings, loadDeepLKey, loadKeyPause, saveKeyPause } from '../src/settings';
 import { fetchTts, toBase64 } from '../src/tts';
 
 export default defineBackground(() => {
@@ -18,13 +18,39 @@ export default defineBackground(() => {
   let deeplKey = '';
   let keyBlocked = false;
   let keyUnread = false;
+  let tag: Promise<string> = Promise.resolve('');
+  /** Done when the pause of this key, from before Chrome stopped the worker, is known. */
+  let pauseRead: Promise<void> = Promise.resolve();
+  let pauseChanges = 0;
+  let pauseSaved: Promise<void> = Promise.resolve();
+  const savePause = (p?: Pause) => {
+    pauseChanges++;
+    const of = tag;
+    pauseSaved = pauseSaved.then(async () => saveKeyPause(p && { until: p.until, why: p.why, tag: await of })).catch(() => {});  // in order; not stored: it holds until the worker stops
+  };
+  const readPause = async () => {
+    const mine = tag, n = pauseChanges;
+    await pauseSaved;
+    const p = await loadKeyPause().catch(() => undefined);
+    const same = p?.tag === await mine;
+    if (!p || mine !== tag || n !== pauseChanges) return;
+    if (!same) return savePause();
+    translator.restore('deepl', { until: p.until, why: p.why });
+    translator.pauseOf('deepl');  // takes it out of the storage too when its hour is over
+  };
   // No consent → no key → the chain skips DeepL. Chained: a slow read must not bring a withdrawn key back.
   let keyP: Promise<void> = Promise.resolve();
   const refreshKey = () => (keyP = keyP.then(async () => {
     const k = await loadDeepLKey().catch(() => undefined);
     keyUnread = k === undefined;
     keyBlocked = !!k && !(await hasKeyConsent());
-    deeplKey = keyBlocked ? '' : k ?? '';
+    const key = keyBlocked ? '' : k ?? '';
+    if (key === deeplKey) return;
+    // no await in here: a request takes key and count of keys in one go (Translator)
+    deeplKey = key;
+    tag = keyTag(key);
+    translator.resume('deepl');
+    if (key) pauseRead = readPause();  // also for the first key after a start, which is no new one: the tag tells
   }));
   // Rejects while the settings cannot be read: then nothing is sent, because an engine the user switched off could get the
   // text. The bubble shows the failure with Retry, which reads them again.
@@ -33,10 +59,17 @@ export default defineBackground(() => {
   const ready = async () => {
     await keyP;
     if (keyUnread) await refreshKey();
-    return live.load();
+    const s = await live.load();
+    if (deeplKey && s.engines.some((e) => e.enabled && e.id === 'deepl')) await pauseRead;
+    return s;
   };
   live.load().catch(() => {});  // ahead of the first request
-  browser.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch[DEEPL_KEY]) void refreshKey(); });
+  browser.storage.onChanged.addListener((ch, area) => {
+    if (area !== 'local' || !ch[DEEPL_KEY]) return;
+    translator.resume('deepl');  // also for the same key, taken away and saved again
+    savePause();
+    void refreshKey();
+  });
   if (import.meta.env.BROWSER === 'firefox') {
     browser.permissions.onAdded.addListener(() => void refreshKey());
     browser.permissions.onRemoved.addListener(() => void refreshKey());
@@ -85,7 +118,9 @@ export default defineBackground(() => {
   const engines = new Map<EngineId, Engine>([
     ['google', googlePa], ['google-gtx', googleGtx], ['bing', bing], ['deepl', makeDeepL(() => deeplKey, () => keyBlocked)],
   ]);
-  const translator = new Translator(engines, () => enabledEngines(live.now!));
+  const translator = new Translator(engines, () => enabledEngines(live.now!), undefined, (id, p) => {
+    if (id === 'deepl' && p?.why !== 'rate_limited') savePause(p);  // that one is in memory only, up to an hour (Retry-After): a stopped worker forgets it, and the next 429 brings it back
+  });
   // One in-flight translation per frame: a new request (swap, engine switch, new selection) aborts the previous one.
   const inflight = new Map<string, AbortController>();
   const voices = new Map<string, AbortController>();
@@ -113,7 +148,7 @@ export default defineBackground(() => {
         ready().then(async (settings): Promise<ChainResult & NeedsConsent> => {
           if (import.meta.env.BROWSER !== 'firefox' && (await mustAsk(sender))) return { ok: false, aborted: false, attempts: [], needsConsent: true };
           const to = msg.to || settings.targetLang || defaultTarget(navigator.languages);
-          return translator.run({ text: msg.text, from: msg.from || 'auto', to, engine: msg.engine, secondLang: settings.secondLang, noCache: !!sender.tab?.incognito }, ac.signal);
+          return translator.run({ text: msg.text, from: msg.from || 'auto', to, engine: msg.engine, retry: msg.retry, secondLang: settings.secondLang, noCache: !!sender.tab?.incognito }, ac.signal);
         }).then((r) => {
           if (inflight.get(key) === ac) inflight.delete(key);
           sendResponse({ ...r, id: msg.id } satisfies TranslateReply);

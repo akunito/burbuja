@@ -30,7 +30,7 @@ export const bing: Engine = {
       }, signal);
       // Measured: unknown language code → 400 with empty body.
       if (res.status === 400) throw new EngineError('unsupported_lang', 400);
-      if (!res.ok) throw httpError(res.status);
+      if (!res.ok) throw httpError(res);
       const j = (await res.json().catch(() => null)) as BingResponse | null;
       const first = j?.[0];
       const t = first?.translations?.[0]?.text;

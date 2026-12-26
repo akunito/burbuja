@@ -108,7 +108,7 @@ Burbuja tries the engines in the order set in the options, and moves to the next
 1. **Google** — Google Translate's web endpoint (`translate-pa.googleapis.com`), no key.
 2. **Google (alt)** — the older keyless `gtx` endpoint, used when the first one fails.
 3. **Bing** — Microsoft Translator through the endpoint Microsoft Edge uses, no key.
-4. **DeepL** — only with **your own DeepL API key**; the free plan gives 500,000 characters a month. Without a key it is skipped.
+4. **DeepL** — only with **your own DeepL API key**; a free one works too, up to the character limit that DeepL gives it. Without a key it is skipped, and when its limit is reached the bubble says so and the other engines answer. With a free key, DeepL may keep your texts and train its systems with them: see [Privacy](#privacy).
 
 The Google and Bing endpoints are free and unofficial: they can change without notice, which is exactly why the chain exists. Each engine can be switched off, moved up or down, and checked with its **Test** button in the options.
 
@@ -137,18 +137,18 @@ The text you select is sent only to the translation engines you have enabled, an
 
 Settings are in the browser's sync storage, so Firefox Sync or Chrome sync copies them to your other devices if you use it for add-ons; the DeepL key never leaves this device except to DeepL.
 
-Those services have their own privacy policies. Do not translate text you would not paste into Google Translate yourself; add sites where you never want the icon to *excluded sites*.
+Those services have their own privacy policies. With a **free DeepL key**, DeepL may keep your texts permanently and use them to train its systems, and its [terms](https://www.deepl.com/pro-license) do not allow personal data: do not use it for personal or confidential text. With a paid key it does neither. Do not translate text you would not paste into Google Translate yourself; add sites where you never want the icon to *excluded sites*.
 
 ## FAQ
 
 **The icon does not appear.**
-Check that the site is not in *excluded sites* and that *When text is selected* is set to *Show a small icon*. Selections inside text fields are ignored by default. Browser pages (about:, chrome://, the add-on stores, `file://` pages in Zen) do not allow extensions to run. In Chrome and Brave, reload the tabs that were already open when you installed Burbuja.
+Check that the site is not in *excluded sites* and that *When text is selected* is set to *Show a small icon*. Selections inside text fields are ignored by default. Browser pages (about:, chrome://, the add-on stores) do not allow extensions to run. For files from your disk (`file://`), Firefox 153 and newer and Zen need your permission: *about:addons* → Burbuja → *Permissions and data* → *Access local files on your computer*, then reload the page. In Chrome and Brave, reload the tabs that were already open when you installed Burbuja.
 
 **The chip says Bing instead of Google.**
 Google did not answer (blocked network, rate limit, endpoint changed), so the next engine did. Nothing to do; if it keeps happening, *Options → Engines → Test* shows which engines work from your connection.
 
 **Do I need a DeepL key?**
-No. Google and Bing need no key. DeepL is optional and only used with your own free key from deepl.com.
+No. Google and Bing need no key. DeepL is optional and only used with your own key from deepl.com, free or paid. Read [Privacy](#privacy) before you use a free one.
 
 **Burbuja stopped working and is missing from about:addons.**
 Open the signed `.xpi` from the [latest release](https://github.com/akunito/burbuja/releases/latest) again and accept the install. Do not remove the add-on first: reinstalling keeps your settings and DeepL key, removing deletes them. This happens when a temporary copy with the same id (loaded from `about:debugging`) was active while the signed one was installed and the browser then closed without a clean shutdown (power off, crash): Firefox only re-shows the installed copy when the temporary one is removed during a clean shutdown.
@@ -184,6 +184,7 @@ E2E_ENGINES=live ./scripts/e2e     # the same against the real Google/Bing
 E2E_ENGINES=record ./scripts/e2e   # live, and rewrites tests/e2e/fixtures/engines.json
 E2E_BLOCK_GOOGLE=1 ./scripts/e2e   # Google unreachable → fallback must answer
 E2E_ENGINES=live ./scripts/e2e screenshots   # regenerates docs/screenshots/ (not part of the suite)
+./scripts/e2e screenshots_options  # the three of the options page only, without the network
 ./scripts/e2e-chrome         # the same cases and the Chrome-only ones in the host's Brave (headless, throwaway profile)
 ./scripts/sites              # by hand: ~30 public pages in Zen and Brave, one load each; a red line may be the site
 ./scripts/store-images       # regenerates docs/chrome-store/ and the store icon (Brave, recorded engine replies)
@@ -200,6 +201,8 @@ Build environment: Linux (Debian 12 container), Node 24.14.0 with its npm 11.9.0
 npm ci
 npx wxt build -b firefox     # output: .output/firefox-mv2, byte for byte the submitted package
 ```
+
+Versions after 0.3.0 also have `npm run build-for-amo`, the script that AMO's own builder looks for; it is the same build.
 
 The same with Docker only, in the exact image the release is built with:
 

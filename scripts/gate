@@ -2,7 +2,7 @@
 # The one "is it shippable" command. Fast tier (pre-push): typecheck, unit tests, both builds, repo rules
 # (scripts/checks.mjs, self-tested) and web-ext lint against its baseline — one node container.
 # --full first runs the Zen and the Brave e2e on recorded engine replies, normal + Google blocked (needs the host's Zen
-# and Brave in /nix: DESK/X13), then the fast tier, so .output ends as a release build, never the WXT_E2E one,
+# and Brave in /nix), then the fast tier, so .output ends as a release build, never the WXT_E2E one,
 # and last tests/e2e/closed.py on that build.
 set -euo pipefail
 unset $(git rev-parse --local-env-vars 2>/dev/null)  # under a git hook GIT_DIR & co. point at the real repo

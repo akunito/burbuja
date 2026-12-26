@@ -33,12 +33,13 @@ class Mock:
         self.mode = mode
         self.misses: list[str] = []
         self.recorded = 0
-        self.fail: dict[str, int] = {}  # host → status. 503 and 429 also make the add-on leave the engine alone for 60 s
+        self.fail: dict[str, int] = {}  # host → status. 503 and 429 also make the add-on leave the engine alone for 60 s while its background runs, 456 of DeepL for an hour
         self.hang: set[str] = set()  # hosts that never answer
         self.late: list[float] = []  # seconds that the next requests wait, one each
         self.gone: list[str] = []  # hosts of late requests that the add-on gave up before the answer
         self.seen: list[str] = []  # 'METHOD host/path' without the query
         self.full: list[str] = []  # the same requests with their query and body
+        self.made_up = ''  # words of a translation that a case made up: its voice may still be asked for when the case is over, and that is no miss
         self.lock = threading.Lock()
         try:
             with open(FIXTURES, encoding='utf-8') as f:
@@ -80,8 +81,9 @@ class Mock:
                 else:  # an error reply would be replayed for ever: not stored, fails the run
                     self.misses.append(f'{k} (upstream {rec["status"]})')
         elif rec is None:
-            with self.lock:
-                self.misses.append(k)
+            if not (self.made_up and self.made_up in unquote_plus(h.path)):
+                with self.lock:
+                    self.misses.append(k)
             h.send_response(502)
             h.send_header('Content-Length', '0')
             h.end_headers()
@@ -134,9 +136,18 @@ class Mock:
             def log_message(self, *a):
                 pass
 
-        srv = ThreadingHTTPServer(('127.0.0.2', 443), H)
+        class Server(ThreadingHTTPServer):
+            def finish_request(self, request, client_address):
+                # In the thread of the connection: in accept() one that the browser opens ahead and says nothing on holds up all others.
+                try:
+                    request.do_handshake()
+                except OSError:  # closed without a word
+                    return
+                super().finish_request(request, client_address)
+
+        srv = Server(('127.0.0.2', 443), H)
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(CERT, KEY)
-        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         return self

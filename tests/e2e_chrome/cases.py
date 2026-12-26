@@ -46,6 +46,7 @@ def setup(d, ext_id, mock):
     more.ADDRESS_BAR = (False,)  # no such focus over CDP
     more.refuse_saves = refuse_saves
     more.worker_stops = stop_worker
+    more.allow_key = more.forbid_key = lambda d: None  # no such permission
     more.click_in = click_in
     more.slow_saves = slow_saves
     more.own_errors = lambda d: []  # run.py looks after every case
@@ -266,22 +267,23 @@ def in_content_script(d, expression):
 
 
 def key_hidden_from_pages(d):
-    """Content scripts share a process with the page: they get no access to storage.local, where the DeepL key is. Asked again
+    """Content scripts share a process with the page: they get no access to storage.local, where the DeepL key is, nor to storage.session, where its pause is. Asked again
     with the worker stopped and with a fresh one."""
     read = "chrome.storage.local.get(null).then((v) => 'read ' + JSON.stringify(v), (e) => 'refused: ' + e.message)"
+    session = "(async () => chrome.storage.session.get(null))().then((v) => 'read ' + JSON.stringify(v), (e) => 'refused: ' + e.message)"
     goto_options(d)
     d.main_world("chrome.storage.local.set({ deeplKey: 'e2e-key:fx' })")
     try:
         d.get(f'{PAGES}/basic.html')
-        got = [in_content_script(d, read)]
+        got = [in_content_script(d, read), in_content_script(d, session)]
         assert in_content_script(d, "chrome.storage.sync.get(null).then(() => 'ok')") == 'ok', 'the settings must stay readable'
         stop_worker(d)
         got.append(in_content_script(d, read))
         open_panel(d, 'pl')
         assert workers(d)
-        got.append(in_content_script(d, read))
+        got += [in_content_script(d, read), in_content_script(d, session)]
         assert all(g.startswith('refused: ') for g in got), got
-        print(f'   {got[0]}')
+        print(f'   {got[0]}; {got[1]}')
     finally:
         goto_options(d)
         d.main_world("chrome.storage.local.remove('deeplKey')")

@@ -246,6 +246,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
           </div>
           {key.trim() && !consent && <p class="help" id="deepl-consent">{t('optDeepLConsent')}</p>}
           <p class="help">{t('optDeepLHelp')}</p>
+          <p class="help" id="deepl-privacy">{t('optDeepLPrivacy')}</p>
         </div>
       </section>
 

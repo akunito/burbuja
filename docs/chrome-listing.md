@@ -1,6 +1,6 @@
 # Chrome Web Store listing
 
-Everything the Chrome Web Store needs for Burbuja, which Brave and the other Chromium browsers install from too. Nothing has been submitted yet. The Firefox side is in [`amo-listing.md`](amo-listing.md); both stores link to the same [`privacy-policy.md`](privacy-policy.md). Facts about the store were read in Google's documentation on 2026-12-23 and carry their link; what could not be confirmed there is marked *(not confirmed)*.
+Everything the Chrome Web Store needs for Burbuja, which Brave and the other Chromium browsers install from too. [Version 0.3.0](https://chromewebstore.google.com/detail/burbuja/bikbfckafaadibncbjhbpljfbddojpnj), the first one, was submitted on 2026-12-23 and has been public since 2026-12-25; for the next ones see [Updates](#updates). The Firefox side is in [`amo-listing.md`](amo-listing.md); both stores link to the same [`privacy-policy.md`](privacy-policy.md). Facts about the store were read in Google's documentation on 2026-12-23 and carry their link; what could not be confirmed there is marked *(not confirmed)*.
 
 ## Before the first submission
 
@@ -11,8 +11,8 @@ The listing must be true for the package that is uploaded. `scripts/gate` checks
 - [x] **Summary.** It comes from `extDescription` in the package, not from the dashboard; the texts are below.
 - [x] **Images.** In [`chrome-store/`](chrome-store/), made by `scripts/store-images`; see [Images](#images).
 - [x] **Package.** `scripts/release-chrome --dry-run` makes the zip, checks it and loads it in Brave without a warning or an error (measured on Brave 159, Linux).
-- [ ] **Final zip.** Run it again on the tagged commit with a clean tree, after `scripts/gate --full`: it warns when the tree is not clean, and that zip must not be uploaded.
-- [ ] **Public `main`** has this version of the privacy policy.
+- [x] **Final zip.** Run it again on the tagged commit with a clean tree, after `scripts/gate --full`: it warns when the tree is not clean, and that zip must not be uploaded.
+- [x] **Public `main`** has this version of the privacy policy.
 
 The Chrome build uses Alt+Shift+Y, not Alt+Shift+T: that one is [Chrome's own shortcut to the toolbar](https://support.google.com/chrome/answer/157179), and an extension that suggests it is installed with no shortcut at all (measured on Brave 159, Linux). The package must say Alt+Shift+Y, or the texts below are wrong.
 
@@ -45,7 +45,7 @@ Only the owner can do these: they need the account, money or a legal statement.
 |---|---|---|
 | Name | Burbuja, from `extName` in the package | [75 characters](https://developer.chrome.com/docs/extensions/reference/manifest/name) |
 | Summary | from `extDescription` in the package, below | [132 characters](https://developer.chrome.com/docs/extensions/reference/manifest/description), plain text |
-| Description | below, once per language | plain text; 16,000 characters (the counter in the dashboard, 2026-12-23). The longest below has 2,794 |
+| Description | below, once per language | plain text; 16,000 characters (the counter in the dashboard, 2026-12-23). The longest below has 3,026 |
 | Category | Tools (the one Simple Translate uses) | one |
 | Languages | English and Spanish; Polish is in the package too, so the dashboard will offer it: its [summary](#polski) comes from the package, for the description use the English text if it insists | [the `_locales` of the package](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) |
 | Homepage | https://github.com/akunito/burbuja | |
@@ -84,7 +84,7 @@ HOW TO USE
 - Drag the bubble by its top bar or its footer if it covers something.
 
 ENGINES
-The engines are tried in order until one answers. The bubble shows which one it was, and you can translate the text again with another. In the options you can enable, reorder and test them. DeepL is optional and needs your own API key, which is kept on your device and sent only to DeepL. The other engines are free, unofficial endpoints, so one of them can stop working without notice.
+The engines are tried in order until one answers. The bubble shows which one it was, and you can translate the text again with another. In the options you can enable, reorder and test them. DeepL is optional and needs your own API key, which is kept on your device and sent only to DeepL. With a free DeepL key, DeepL may keep your texts permanently and use them to train its systems, and its terms do not allow personal data: do not use such a key for personal or confidential text. The other engines are free, unofficial endpoints, so one of them can stop working without notice.
 
 OPTIONS
 Target language (your browser's by default) and a second language for text that is already in it; dark, light or system theme; icon or keyboard shortcut only; excluded sites; maximum selection length; dictionary on or off. The interface is in English, Spanish and Polish.
@@ -123,7 +123,7 @@ CÓMO SE USA
 - Arrastra la burbuja por la barra de arriba o por el pie si tapa algo.
 
 MOTORES
-Los motores se prueban en orden hasta que uno responde. La burbuja muestra cuál ha sido, y puedes repetir la traducción con otro. En las opciones puedes activarlos, ordenarlos y probarlos. DeepL es opcional y necesita tu propia clave de API, que se guarda en tu dispositivo y se envía solo a DeepL. Los demás motores son servicios gratuitos y no oficiales, así que alguno puede dejar de funcionar sin aviso.
+Los motores se prueban en orden hasta que uno responde. La burbuja muestra cuál ha sido, y puedes repetir la traducción con otro. En las opciones puedes activarlos, ordenarlos y probarlos. DeepL es opcional y necesita tu propia clave de API, que se guarda en tu dispositivo y se envía solo a DeepL. Con una clave gratuita de DeepL, DeepL puede guardar tus textos para siempre y usarlos para entrenar sus sistemas, y sus condiciones no admiten datos personales: no uses una clave así con textos personales o confidenciales. Los demás motores son servicios gratuitos y no oficiales, así que alguno puede dejar de funcionar sin aviso.
 
 OPCIONES
 Idioma de destino (por defecto el del navegador) y un segundo idioma para el texto que ya está en él; tema oscuro, claro o del sistema; icono o solo atajo de teclado; sitios excluidos; longitud máxima de la selección; diccionario sí o no. La interfaz está en inglés, español y polaco.
@@ -183,7 +183,7 @@ Burbuja translates the text the user selects on a web page and shows the transla
 ### Justification: `storage`
 
 ```text
-Keeps the user's settings (languages, engine order, theme, behaviour, excluded sites) in storage.sync, and in storage.local, only on the device, the optional DeepL API key and the fact that the user agreed to the data notice. No selected text, translation or browsing history is written to storage.
+Keeps the user's settings (languages, engine order, theme, behaviour, excluded sites) in storage.sync, and in storage.local, only on the device, the optional DeepL API key and the fact that the user agreed to the data notice. In storage.session, in memory only: for up to an hour, that the character limit of the DeepL key is reached, with a short checksum of the key. No selected text, translation or browsing history is written to storage.
 ```
 
 ### Justification: host permissions
@@ -230,7 +230,7 @@ If that is not accepted: keep the key in storage.session, in memory only, and as
 
 ### Certifications
 
-Tick the three certifications: the data is not sold, and goes to third parties only for the approved use (to provide the single purpose), not used for anything unrelated to the single purpose, not used for creditworthiness or lending. All three are true.
+Tick the three certifications: the data is not sold, and goes to third parties only for the approved use (to provide the single purpose), not used for anything unrelated to the single purpose, not used for creditworthiness or lending. All three are true of what Burbuja does. One thing goes further, and it is DeepL's: with a *free* key of the user's own, DeepL [may keep the texts](https://www.deepl.com/pro-license) (3.3.2) and [train with them](https://www.deepl.com/privacy) (13, which refers to 3), read 2026-12-25. That key is the user's contract with DeepL; the options beside the key, the description and the privacy policy say it.
 
 ## Test instructions
 
@@ -242,22 +242,10 @@ No account needed.
 2. Select a sentence. Click the small icon (shown 4 s) or press Alt+Shift+Y.
 3. First time only: press "Read and decide", then "Agree and translate" in the tab that opens. Nothing is sent before that.
 4. The gear opens the options. DeepL is optional and needs your own key.
-All steps: https://github.com/akunito/burbuja/blob/main/docs/chrome-listing.md#test-instructions
+All steps: https://github.com/akunito/burbuja/blob/main/docs/chrome-test-steps.md
 ```
 
-All steps, for 0.3.0. `scripts/gate` checks that the link at the end names the version of `package.json`.
-
-```text
-No account is needed.
-1. Install, then open or reload a page with foreign text, for example https://pl.wikipedia.org/wiki/Krak%C3%B3w (tabs that were already open need a reload).
-2. Select a sentence with the mouse. A small icon appears next to it for 4 seconds. Click it, or press Alt+Shift+Y. The first time, the bubble says that nothing was sent yet. Its button "Read and decide" opens our own page in a tab: at the top, what is sent and to whom, with "Agree and translate" and "Not now". Press "Agree and translate" (a click in the first half second is ignored): the tab closes and the bubble shows the translation. Nothing is sent before that. To see the notice again, remove and install the extension.
-3. In the bubble: change a language, swap, the engine button (translates again with another engine), listen, copy, drag by the top bar. Esc closes it.
-4. The gear opens the options: enable, order and test the engines. If one engine does not answer from your network, the next one does; the button in the bubble names it.
-5. Optional, and only with a DeepL API key of your own: paste it in the options under "DeepL API key" and press Save, then press Test next to DeepL. Without a key DeepL is skipped and everything else works.
-6. A text that is already in the language of your browser, for example English in an English browser, comes back as it is with a note that says so: choose another language on the right in the bubble.
-
-Network requests are in the service worker only, after "Agree and translate" in step 2 and later when a translation or listen is asked for. Test in the options sends a fixed sentence, not the user's text, and works before that too. The AIza… key in src/engines/google.ts is Google's public web-client key, not a secret of ours. The code is minified, not obfuscated. Source of this version: https://github.com/akunito/burbuja/tree/v0.3.0
-```
+All steps are in [`chrome-test-steps.md`](chrome-test-steps.md), a page of their own for the reviewer. Leave this heading: the test instructions of 0.3.0 link to it.
 
 ## Consent
 
@@ -296,7 +284,7 @@ The review takes [a few days, at times some weeks](https://developer.chrome.com/
 
 ## Updates
 
-1. Same commit, tag and version as Firefox, also in the link of the test instructions; the version must be [higher than the last one uploaded](https://developer.chrome.com/docs/webstore/update). Pushing the tag submits to addons.mozilla.org, never to Chrome.
+1. Same commit, tag and version as Firefox, also in the link at the end of [`chrome-test-steps.md`](chrome-test-steps.md); the version must be [higher than the last one uploaded](https://developer.chrome.com/docs/webstore/update). Pushing the tag submits to addons.mozilla.org, never to Chrome.
 2. `scripts/release-chrome --dry-run` makes the zip and loads it in Brave; load the same files in Chrome too, then upload it: dashboard → *Package* → *Upload new package*, or the API.
 3. Compare the Privacy tab, the description and `privacy-policy.md` with the change. A new host or data type goes into all of them and the manifest together, and users must be [told prominently](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements).
 4. Submit. Every update is reviewed; users keep the old version meanwhile. A new permission that shows a warning [disables the extension](https://developer.chrome.com/docs/extensions/develop/concepts/permission-warnings) until the user accepts it.

@@ -57,6 +57,14 @@
       }
     }
   },
+  "uiInstead": {
+    "message": "Esta vez ha respondido $P1$.",
+    "placeholders": {
+      "p1": {
+        "content": "$1"
+      }
+    }
+  },
   "uiLoading": {
     "message": "Traduciendo…"
   },
@@ -104,6 +112,9 @@
   },
   "errAuth": {
     "message": "clave rechazada"
+  },
+  "errQuota": {
+    "message": "tu clave ha llegado a su límite de caracteres. Hasta que ese límite se amplíe o se renueve, tiene que responder otro motor. Los motores se eligen en los ajustes."
   },
   "errUnsupportedLang": {
     "message": "idioma no compatible"
@@ -185,7 +196,10 @@
     "message": "Clave de la API de DeepL"
   },
   "optDeepLHelp": {
-    "message": "Las claves gratuitas (terminan en :fx) dan 500.000 caracteres al mes. La clave se guarda solo en este dispositivo y se envía solo a DeepL."
+    "message": "Las claves gratuitas (terminan en :fx) tienen un límite de caracteres que fija DeepL. La clave se guarda solo en este dispositivo y se envía solo a DeepL."
+  },
+  "optDeepLPrivacy": {
+    "message": "Con una clave gratuita, DeepL puede guardar tus textos para siempre y usarlos para entrenar sus sistemas: no la uses con textos personales o confidenciales. Con una clave de pago no hace ninguna de las dos cosas."
   },
   "optDeepLConsent": {
     "message": "DeepL no se usará hasta que pulses Guardar y permitas enviarle la clave."

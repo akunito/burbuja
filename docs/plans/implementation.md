@@ -1,8 +1,8 @@
 # Burbuja — implementation plan (v1)
 
-Spec and decisions: Plane BUR-1 (https://plane.akunito.com, project BUR). Tickets: BUR-2 skeleton, BUR-3 engines, BUR-4 bubble, BUR-5 options, BUR-6 release, BUR-7 OCR (v2), BUR-8 Chrome/history (v2). Plan written 2026-10-24.
+Parts: skeleton, engines, bubble, options, release; for v2 OCR and Chrome/history. Spec, decisions and tickets are in the owner's private tracker. Plan written 2026-10-24.
 
-## 0. Measured facts this plan rests on (2026-10-24, curl from DESK)
+## 0. Measured facts this plan rests on (2026-10-24, curl from the development machine)
 
 | Check | Result |
 |---|---|
@@ -51,7 +51,7 @@ Why network in the background (corrected after audit): translate-pa reflects `Or
 - `getSettings` → `Settings`. Settings changes reach content scripts via `storage.onChanged` directly (no message).
 - Request id + abort: a new `translate` from the same tab cancels the previous one (AbortController per tab in the background).
 
-## 2. Engines (BUR-3)
+## 2. Engines
 
 Interface:
 ```ts
@@ -65,11 +65,11 @@ type ErrorKind = 'network'|'timeout'|'rate_limited'|'auth'|'unsupported_lang'|'b
 - **deepl**: only active when a key is set. `api-free` vs `api` chosen by key suffix `:fx` (DeepL's documented convention) — no plan selector needed. Target codes uppercase, `en→EN-US`, `pt→PT-BR`, `zh-CN→ZH-HANS`, `zh-TW→ZH-HANT`; unsupported target → `unsupported_lang` (chain skips it, not an error to show). Source sent when not auto (Simple Translate ignores it; we don't).
 - **Fallback chain** (`chain.ts`): ordered list from settings (default google → bing → deepl). Per attempt timeout 6 s (bing 10 s). Move to the next engine on any `EngineError`; `empty` = result text blank or identical to the input when detected≠target. If the user picked an engine explicitly from the bubble, that engine only, no fallback, error shown with a "try fallback" action.
 - **Cache**: in-memory LRU in the background, 200 entries, key `engine|from|to|text`. Not persisted (privacy, and MV3 SW restarts make persistence pointless for v1).
-- **Rate-limit backoff**: an engine that returned `rate_limited` is skipped for 60 s.
+- **Rate-limit backoff**: an engine that returned `rate_limited` is skipped for 60 s, or for its `Retry-After` if that is longer (an hour at most), while the background runs.
 - **Language detection override**: the bubble shows `detectedFrom`; changing it re-requests with `from` fixed.
 - **Watchlist** (README): sienori/simple-translate, FilipePS/Traduzir-paginas-web, translate-tools/linguist — they patched the August 2026 Google break within days.
 
-## 3. Bubble (BUR-4)
+## 3. Bubble
 
 - Content script on `<all_urls>`, `all_frames: false` for v1 (iframes later), `run_at: document_idle`.
 - WXT `createShadowRootUi` with `mode: 'closed'`, CSS injected into the shadow root, host element `position: fixed; z-index: 2147483647`, `all: initial` on the root.
@@ -83,7 +83,7 @@ type ErrorKind = 'network'|'timeout'|'rate_limited'|'auth'|'unsupported_lang'|'b
 - Copy: `navigator.clipboard.writeText` (user gesture inside our click handler), fallback `document.execCommand('copy')` on a hidden textarea inside the shadow root.
 - Swap: exchanges source/target and translates the *translated* text back (ImTranslator behaviour), only if source ≠ auto or detected is known.
 
-## 4. Options (BUR-5)
+## 4. Options
 
 Preact page, dark default. Settings (`src/settings.ts`, versioned schema `v: 1`, defaults merged on read):
 - `targetLang` (default = `browser.i18n.getUILanguage()` base, fallback `es`), `secondLang` (used when detected == target, default `en`).
@@ -97,9 +97,9 @@ Preact page, dark default. Settings (`src/settings.ts`, versioned schema `v: 1`,
 - **Unit tests (vitest + happy-dom)**: adapters against captured fixtures (success, 429, 403, malformed, empty), chunker (byte budget with CJK), lang maps, chain (google 429 → bing; deepl without key skipped; explicit engine no fallback; timeout), settings migration, selection filter logic.
 - **Live smoke** (`npm run smoke`, opt-in, not CI): hits the real endpoints with one sentence per engine and fails loudly — the canary for Google/Bing breaking.
 - **Extension e2e**: Playwright Chromium in docker (`mcr.microsoft.com/playwright`) loading the `chrome` build: open a fixture page, select text, click icon, assert panel text and engine chip, with network routed to fixtures (deterministic) plus one live run.
-- **Zen check (real target)**: `web-ext run --firefox=$(readlink -f ~/.nix-profile/bin/zen-beta)` cannot run in docker against the host Zen; instead build in docker and load `.output/firefox-mv2` via `about:debugging` in a separate Zen profile on a hidden Xvfb display, driven by Claude (screenshots). Final hand check by Diego in his daily Zen.
+- **Zen check (real target)**: `web-ext run --firefox=$(readlink -f ~/.nix-profile/bin/zen-beta)` cannot run in docker against the host Zen; instead build in docker and load `.output/firefox-mv2` via `about:debugging` in a separate Zen profile on a hidden Xvfb display, driven by Claude (screenshots). Final hand check by the owner in the daily Zen.
 - `web-ext lint` on the Firefox build in CI (must be 0 errors).
-- **Release (BUR-6)**: GitHub Actions on tag `v*`: build firefox + chrome, `web-ext sign --channel unlisted` with `AMO_JWT_ISSUER/SECRET` repo secrets, attach signed `.xpi` + chrome zip to the release, update `updates.json` (gecko `update_url`) on GitHub Pages. Gecko id `burbuja@akunito.com`, `strict_min_version: "140.0"` + `data_collection_permissions` (see §10).
+- **Release**: GitHub Actions on tag `v*`: build firefox + chrome, `web-ext sign --channel unlisted` with `AMO_JWT_ISSUER/SECRET` repo secrets, attach signed `.xpi` + chrome zip to the release, update `updates.json` (gecko `update_url`) on GitHub Pages. Gecko id `burbuja@akunito.com`, `strict_min_version: "140.0"` + `data_collection_permissions` (see §10).
 - **License**: MPL-2.0 for the whole repo (ported files are MPL-2.0 already; one license is simpler than a mix). Ported files keep a header naming the origin file and commit.
 
 ## 6. Permissions (Firefox MV2 / Chrome MV3)
@@ -108,14 +108,14 @@ Preact page, dark default. Settings (`src/settings.ts`, versioned schema `v: 1`,
 
 ## 7. Milestones and order
 
-1. **BUR-2** skeleton: package.json, wxt.config.ts, docker scripts, empty background/content/options, both targets build, `web-ext lint` clean, loads in Zen. Commit + push public repo.
-2. **BUR-3** engines + chain + unit tests + smoke (green against live endpoints).
-3. **BUR-4** bubble + TTS + copy, e2e in Chromium, Zen check driven by Claude.
-4. **BUR-5** options.
-5. **BUR-6** release pipeline (needs Diego's AMO API credentials as repo secrets — the only blocking input).
-6. Hand test by Diego in Zen → close BUR-1 v1.
+1. **Skeleton**: package.json, wxt.config.ts, docker scripts, empty background/content/options, both targets build, `web-ext lint` clean, loads in Zen. Commit + push public repo.
+2. **Engines** + chain + unit tests + smoke (green against live endpoints).
+3. **Bubble** + TTS + copy, e2e in Chromium, Zen check driven by Claude.
+4. **Options**.
+5. **Release** pipeline (needs the owner's AMO API credentials as repo secrets — the only blocking input).
+6. Hand test by the owner in Zen → v1 done.
 
-Each milestone: change → test → read → adjust; Plane ticket comment with what was verified and how.
+Each milestone: change → test → read → adjust; ticket comment with what was verified and how.
 
 ## 8. Risks
 
@@ -127,8 +127,8 @@ Each milestone: change → test → read → adjust; Plane ticket comment with w
 
 ## 9. v2 notes kept here so v1 does not block them
 
-- OCR (BUR-7): context menu on images → background fetches image bytes (host permission `<all_urls>` becomes optional permission requested at first use) → Tesseract.js worker in an offscreen document (Chrome) / background page (Firefox) → chain → bubble anchored to the image. Custom OCR URL + token in storage.local. Benchmark before choosing the default.
-- Chrome (BUR-8): MV3 SW has no Audio/DOM — TTS playback already happens in the content script, so only OCR needs an offscreen document.
+- OCR: context menu on images → background fetches image bytes (host permission `<all_urls>` becomes optional permission requested at first use) → Tesseract.js worker in an offscreen document (Chrome) / background page (Firefox) → chain → bubble anchored to the image. Custom OCR URL + token in storage.local. Benchmark before choosing the default.
+- Chrome: MV3 SW has no Audio/DOM — TTS playback already happens in the content script, so only OCR needs an offscreen document.
 
 ## 10. Audit changes (Opus audit 2026-10-24) — these override the sections above
 
@@ -156,9 +156,9 @@ Each milestone: change → test → read → adjust; Plane ticket comment with w
 - Default target from `navigator.languages[0]` keeping region (zh-TW, pt-BR). UI strings via `_locales` (en, es, pl); language names via `Intl.DisplayNames`.
 - Shortcut `Alt+Shift+T` default, documented as changeable in about:addons (Alt+Shift switches layouts on some systems).
 
-**State:** Firefox MV2 background is persistent, in-memory cache/backoff is fine there. Chrome MV3: backoff in `storage.session` (v2 work).
+**State:** Firefox MV2 background is persistent, in-memory cache/backoff is fine there. Chrome stops the MV3 worker after 30 s without events: the hour's pause of a DeepL key without quota is in `storage.session` (both browsers, `deeplPause` in `src/settings.ts`), the pause after a rate limit (60 s, or a longer `Retry-After`) in memory only, so it ends when Chrome stops the worker.
 
-**Testing:** unit (vitest) as planned. Firefox e2e: Firefox in docker driven by Selenium/geckodriver with a temporary add-on install, network routed to fixtures. Zen: Claude drives a throwaway Zen profile on Xvfb (declared in the dotfiles; DESK context rule) with the add-on loaded through `about:debugging` / `web-ext run --firefox=<zen>` from a container mounting `/nix` read-only, or via the signed unlisted .xpi once BUR-6 exists. Chromium e2e moves to v2; v1 only checks the chrome target builds. `web-ext lint` must be clean.
+**Testing:** unit (vitest) as planned. Firefox e2e: Firefox in docker driven by Selenium/geckodriver with a temporary add-on install, network routed to fixtures. Zen: Claude drives a throwaway Zen profile on Xvfb with the add-on loaded through `about:debugging` / `web-ext run --firefox=<zen>` from a container mounting `/nix` read-only, or via the signed unlisted .xpi once the release pipeline exists. Chromium e2e moves to v2; v1 only checks the chrome target builds. `web-ext lint` must be clean.
 
 **Release:** `WEB_EXT_API_KEY` / `WEB_EXT_API_SECRET` secrets; `web-ext sign --channel unlisted --upload-source-code <wxt zip sources>`; docker build instructions in the README.
 

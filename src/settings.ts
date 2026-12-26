@@ -3,6 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { browser } from 'wxt/browser';
+import type { Pause } from './engines/chain';
 import { ENGINE_IDS, type EngineId } from './engines/types';
 
 export type Theme = 'dark' | 'light' | 'system';
@@ -170,7 +171,7 @@ const RETRY_MS = 5000;
  * For the options page: follows changes made elsewhere (another tab, sync) and applies each own change to the newest value,
  * never to what was on screen. The write starts in the task of the click, without a read before it: a page left right after
  * the click would lose the change (measured in Brave with a lock and a read first: 16-50 ms). Two tabs changed within the
- * few ms that an event takes can still overwrite each other. `show` gets every value to put on screen after load().
+ * time that an event takes can still overwrite each other: a few ms, but on a loaded machine once more than 0.2 s (Zen 1.27). `show` gets every value to put on screen after load().
  *
  * One write at a time. Firefox can store overlapping writes in another order: of three set() without a wait the last one was
  * lost in 2 to 5 of 600 (storage.sync in Zen 1.22; storage.local 0). Changes during a write go together in the next one.
@@ -285,3 +286,17 @@ export async function loadDeepLKey(): Promise<string> {
   const k = (await browser.storage.local.get(DEEPL_KEY))[DEEPL_KEY];
   return typeof k === 'string' ? k.trim() : '';
 }
+
+/** In memory only, but there when Chrome starts the worker again: until when DeepL is left alone, its quota being used up. */
+const PAUSE_KEY = 'deeplPause';
+export interface KeyPause extends Pause { tag: string }
+/** Tells one key from another without being the key. */
+export async function keyTag(key: string): Promise<string> {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)));
+  return [...h.subarray(0, 4)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+export async function loadKeyPause(): Promise<KeyPause | undefined> {
+  const p = (await browser.storage.session.get(PAUSE_KEY))[PAUSE_KEY] as KeyPause | undefined;
+  return p && p.why === 'quota' && Number.isFinite(p.until) ? p : undefined;
+}
+export const saveKeyPause = (p?: KeyPause): Promise<void> => (p ? browser.storage.session.set({ [PAUSE_KEY]: p }) : browser.storage.session.remove(PAUSE_KEY));

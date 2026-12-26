@@ -9,13 +9,15 @@ let onMessage: (m: ToBackground, sender: unknown, reply: (r: unknown) => void) =
 let onCommand: (name: string) => Promise<void>;
 let calls: Call[];
 /** Data permissions as Firefox reports them; undefined = the built-in consent is switched off; 'throws' = the API fails. */
+let onPermission: (() => void)[] = [];
 let granted: string[] | undefined | 'throws';
 
 async function start(settings: object = {}, key = ''): Promise<void> {
   fakeBrowser.reset();
   await fakeBrowser.storage.sync.set({ settings });
   if (key) await fakeBrowser.storage.local.set({ deeplKey: key });
-  const ev = { addListener() {} };
+  onPermission = [];
+  const ev = { addListener(l: () => void) { onPermission.push(l); } };
   Object.assign(fakeBrowser, { commands: { onCommand: { addListener(l: typeof onCommand) { onCommand = l; } } }, permissions: {
     onAdded: ev, onRemoved: ev,
     async getAll() { if (granted === 'throws') throw new Error('x'); return { origins: [], permissions: [], data_collection: granted }; },
@@ -138,6 +140,30 @@ describe('background', () => {
     granted = ['authenticationInfo'];
     await start({}, 'k:fx');
     expect((await translate({ engine: 'deepl' })).ok).toBe(true);
+  });
+  it('a new DeepL key is asked at once, whatever the old one had used up', async () => {
+    granted = ['authenticationInfo'];
+    await start({ engines: ['deepl', 'google'].map((id) => ({ id, enabled: true })) }, 'old:fx');
+    calls = mockFetch((url, init) => (url.includes('deepl') ? (JSON.stringify(init!.headers).includes('old') ? [456, ''] : [200, '{"translations":[{"text":"DeepL"}]}']) : [200, '{"translation":"Hola"}']));
+    const by = async (text: string) => { const r = await translate({ text }); return r.ok && r.engine; };
+    expect(await by('one two')).toBe('google');
+    expect(await by('three four')).toBe('google');
+    expect(calls.filter((c) => c.url.includes('deepl')).length).toBe(1);
+    await fakeBrowser.storage.local.set({ deeplKey: 'new:fx' });
+    expect(await by('five six')).toBe('deepl');
+  });
+  it('consent for the DeepL key withdrawn and given back during a pause: the same key is still paused', async () => {
+    granted = ['authenticationInfo'];
+    await start({ engines: ['deepl', 'google'].map((id) => ({ id, enabled: true })) }, 'k:fx');
+    calls = mockFetch((url) => (url.includes('deepl') ? [456, ''] : [200, '{"translation":"Hola"}']));
+    const why = async (text: string) => (await translate({ text })).attempts.map((a) => a.error);
+    const change = (to: string[]) => { granted = to; for (const l of onPermission) l(); };
+    expect(await why('one two')).toEqual(['quota', undefined]);
+    change([]);
+    expect(await why('three four')).toEqual(['needs_permission', undefined]);
+    change(['authenticationInfo']);
+    expect(await why('five six')).toEqual(['quota', undefined]);
+    expect(calls.filter((c) => c.url.includes('deepl')).length).toBe(1);
   });
   it('settings saved while the first read is pending win over it', async () => {
     let reply = (_: object) => {};

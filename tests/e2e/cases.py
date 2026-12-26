@@ -629,7 +629,7 @@ def engine_menu_fits(d):
         time.sleep(0.2)
 
 
-# BUR-19: the page has a modal dialog, a popover or a fullscreen element open (tests/e2e/pages/layers.html).
+# Layers: the page has a modal dialog, a popover or a fullscreen element open (tests/e2e/pages/layers.html).
 
 def js(d, body, *a):
     return d.execute_script(f'const $ = (id) => document.getElementById(id); {body}', *a)
@@ -1125,7 +1125,7 @@ def host_stays_put(d):
     assert got == ['-html', '+modal-t', '-modal-t', '+html'], got
 
 
-# The audit of BUR-19: what our host inside a layer does to the page around it, and to the clipboard.
+# Audit of the layers: what our host inside a layer does to the page around it, and to the clipboard.
 
 TEXT = 'Dzień dobry, jak się masz dzisiaj?'
 
@@ -1632,7 +1632,7 @@ def listen(d):
     q(d, '[data-testid=listen]').click()
     wait(d, lambda: 'on' in (q(d, '[data-testid=listen]').get_attribute('class') or ''), msg='listen did not start')
     wait(d, lambda: 'on' not in (q(d, '[data-testid=listen]').get_attribute('class') or ''), 15, 'listen button stuck')
-    # BUR-11: burbujaAudio ends as 'ended' also after a failed download (speechSynthesis fallback), so the
+    # burbujaAudio ends as 'ended' also after a failed download (speechSynthesis fallback), so the
     # download has its own mark, chunks:<MP3 chunks>/<chunks>: Google TTS down, or a 200 that is not audio, fails here.
     tts = d.execute_script('return document.documentElement.dataset.burbujaTts') or ''
     m = re.fullmatch(r'chunks:([0-9]+)/([0-9]+)', tts)
@@ -1670,6 +1670,8 @@ def options_render(d):
     assert names == ['Google', 'Google (alt)', 'Bing', 'DeepL'], names
     bg = d.execute_script('return getComputedStyle(document.body).backgroundColor')
     assert bg == 'rgb(18, 21, 29)', bg
+    note = opt(d, '#deepl-privacy')
+    assert note.is_displayed() and 'free key' in note.text and 'train' in note.text, note.text
     d.save_screenshot(f'{OUT}/options.png')
 
 
@@ -1999,7 +2001,8 @@ def options_typing_then_other_tab(d):
         try:
             opt(d, '#excl').send_keys('mine.example')
             d.switch_to.window(b)
-            time.sleep(0.2)  # nobody is faster; two tabs changed within 50 ms can overwrite each other (src/settings.ts)
+            # Two tabs changed before the event of the first is there can overwrite each other (src/settings.ts), on a loaded machine also after 0.2 s.
+            wait(d, lambda: value(d, '#excl') == 'mine.example', 3, 'what was typed is not saved')
             set_select(d, '#target', 'fr')
             d.switch_to.window(a)
             assert value(d, '#excl') == 'mine.example', f'typed text gone: {value(d, "#excl")!r}'
@@ -2126,6 +2129,33 @@ def fallback_when_google_blocked(d):
     print(f'   google blocked → {chip} in {ms:.0f} ms')
 
 
+def file_page(d):
+    """On demand, Firefox 153 and newer: a page from the disk only once the user has allowed "Access local files on your computer"."""
+    def allow(on):
+        with d.context(d.CONTEXT_CHROME):
+            d.execute_async_script("""
+                const done = arguments[arguments.length - 1];
+                const { ExtensionPermissions } = ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
+                const id = 'burbuja@akunito.com', p = { permissions: ['internal:fileSchemeAllowed'], origins: [] };
+                const e = WebExtensionPolicy.getByID(id).extension;
+                ExtensionPermissions[arguments[0] ? 'add' : 'remove'](id, p, e).then(async () => {
+                  const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
+                  await (await AddonManager.getAddonByID(id)).reload(); done(); }, done);""", on)
+        time.sleep(1)
+
+    def icon():
+        d.get('file:///app/tests/e2e/pages/basic.html')
+        select_paragraph(d, 'pl')
+        time.sleep(1)
+        return q(d, '[data-testid=icon]') is not None
+    assert not icon(), 'runs in file:// without the permission'
+    allow(True)
+    try:
+        assert icon(), 'does not run in file:// with the permission'
+    finally:
+        allow(False)
+
+
 # README/AMO screenshots: run on demand (`./scripts/e2e screenshots`), never part of ALL.
 SHOTS = '/app/docs/screenshots'
 
@@ -2172,6 +2202,31 @@ def hidpi(d, on):
     d.set_window_size(1280, 900)
 
 
+def option_pictures(d):
+    goto_options(d)
+    time.sleep(0.3)
+    secs = d.find_elements(By.CSS_SELECTOR, 'section')
+    hdr = rect(d, d.find_element(By.CSS_SELECTOR, 'header'))
+    shot(d, 'options-engines', [hdr, rect(d, secs[1])], pad=20, full=True)
+    shot(d, 'options-behaviour', [rect(d, secs[2]), rect(d, secs[3])], pad=20, full=True)
+    shot(d, 'options', [hdr, rect(d, d.find_element(By.CSS_SELECTOR, '.privacy'))], pad=24, full=True)
+
+
+def screenshots_options(d):
+    """The three of the options page alone. They show no translation, so recorded replies do."""
+    goto_options(d)
+    set_select(d, '#target', 'en')
+    set_select(d, '#second', 'es')
+    hidpi(d, True)
+    try:
+        option_pictures(d)
+    finally:
+        hidpi(d, False)
+        goto_options(d)
+        set_select(d, '#target', '')
+        set_select(d, '#second', 'en')
+
+
 def screenshots(d):
     goto_options(d)
     wait(d, lambda: d.find_elements(By.ID, 'target'))
@@ -2205,14 +2260,7 @@ def screenshots(d):
         wait(d, lambda: q(d, '[data-testid=dict]'), msg='no dictionary')
         time.sleep(0.4)
         shot(d, 'dictionary', [rect(d, d.find_element(By.ID, 'es')), rect(d, q(d, '[data-testid=panel]'))], pad=28)
-        # options page, dark
-        goto_options(d)
-        time.sleep(0.3)
-        secs = d.find_elements(By.CSS_SELECTOR, 'section')
-        hdr = rect(d, d.find_element(By.CSS_SELECTOR, 'header'))
-        shot(d, 'options-engines', [hdr, rect(d, secs[1])], pad=20, full=True)
-        shot(d, 'options-behaviour', [rect(d, secs[2]), rect(d, secs[3])], pad=20, full=True)
-        shot(d, 'options', [hdr, rect(d, d.find_element(By.CSS_SELECTOR, '.privacy'))], pad=24, full=True)
+        option_pictures(d)
         # light theme
         set_radio(d, 'theme', 1)
         try:

@@ -6,6 +6,7 @@ import struct
 import time
 import zlib
 import tests.e2e.cases as base
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.actions.action_builder import ActionBuilder
 from selenium.webdriver.common.by import By
@@ -22,7 +23,7 @@ FIREFOX_ONLY = ['shortcut_key_zen', 'copied_text']
 ALL = ['nothing_on_disk', 'excluded_everywhere', 'frames', 'not_html', 'settings_obeyed', 'target_in_bubble', 'second_language', 'already_in_target', 'late_answer', 'retry_then_second_google',
        'google_hangs_icon_goes', 'switched_off_not_asked', 'icon_follows', 'made_up_events', 'gear', 'theme_system', 'bubble_at_the_edges',
        'number_held', 'number_left_at_once', 'clicks_left_at_once', 'save_refused', 'key_saved_while_refused', 'save_too_long',
-       'one_frame', 'excluded_formats', 'excluded_list_of_before', 'div_modal', 'listen_ends', 'close_cancels', 'two_tests', 'by_keyboard', 'shortcut_then_tab', 'engine_menu_keys', 'tab_from_a_frame', 'engine_menu_above', 'listen_all', 'press_around_a_frame', 'low_frame', 'frame_written_again', 'scrolled_with_transform',
+       'one_frame', 'excluded_formats', 'excluded_list_of_before', 'div_modal', 'listen_ends', 'close_cancels', 'two_tests', 'deepl_quota', 'deepl_other_errors', 'by_keyboard', 'shortcut_then_tab', 'engine_menu_keys', 'tab_from_a_frame', 'engine_menu_above', 'listen_all', 'press_around_a_frame', 'low_frame', 'frame_written_again', 'scrolled_with_transform',
        'frame_of_no_script', 'focus_taken_back', 'late_page', 'page_of_no_script', 'frame_used_again', 'typing_elsewhere', 'two_frames_in_a_frame', 'frame_in_root_only', 'listen_then_change', 'host_taken_out', 'focus_kept_without_scroll', 'color_schemes', *FIREFOX_ONLY]
 
 
@@ -788,6 +789,103 @@ def worker_stops(d):
     """Only Chrome's does."""
 
 
+def allow_key(d):
+    """Firefox asks before the DeepL key may be sent."""
+    base.answer_prompt(d, True)
+
+
+def forbid_key(d):
+    base.withdraw_consent(d)
+
+
+@contextlib.contextmanager
+def deepl_first(d, key, status):
+    """DeepL, first in the order and with a key that no other case has used, answers with this status. Into French: what it answered in
+    other cases may be in the cache."""
+    base.goto_options(d)
+    base.set_select(d, '#target', 'fr')
+    base.set_deepl_key(d, key)
+    allow_key(d)
+    wait(d, lambda: not opt(d, '#deepl-save').is_enabled(), msg='key not saved')
+    base.move_deepl(d, 1, 3)
+    MOCK.fail['api-free.deepl.com'] = status
+    MOCK.seen.clear()
+    try:
+        yield lambda: sum('deepl' in s for s in MOCK.seen)
+    finally:
+        MOCK.well()
+        base.goto_options(d)
+        d.refresh()
+        wait(d, lambda: d.find_elements(By.ID, 'deepl'))
+        base.set_select(d, '#target', '')
+        base.move_deepl(d, 2, 3)
+        base.set_deepl_key(d, '')
+        wait(d, lambda: not opt(d, '#deepl-save').is_enabled(), msg='key not removed')
+        forbid_key(d)
+
+
+def deepl_quota(d):
+    """The key has no characters left (456): the bubble says so, with the engine that answered instead, and DeepL does not get the next
+    text. Chosen by hand it is asked."""
+    with deepl_first(d, 'spent-key:fx', 456) as asked:
+        assert 'bad' in base.deepl_test_class(d), 'DeepL answered without quota'
+        res = [r.text for r in d.find_elements(By.CSS_SELECTOR, '.engine .result')]
+        assert any('character limit' in r for r in res), f'Test does not say that the quota is used up: {res}'
+        for _ in range(2):
+            worker_stops(d)
+            d.get(f'{PAGES}/basic.html')
+            open_panel(d, 'pl')
+            note = q(d, '[data-testid=quota]')
+            assert note and 'character limit' in note.text and note.text.endswith('Google answered this time.'), note and note.text
+            assert asked() == 1, f'DeepL got {asked()} texts'
+        d.save_screenshot(f'{base.OUT}/deepl-quota.png')
+        q(d, '[data-testid=engine]').click()
+        wait(d, lambda: q(d, '.menu [data-engine=deepl]')).click()
+        err = wait(d, lambda: q(d, '[data-testid=error]'), msg='no error for DeepL without quota')
+        assert 'character limit' in err.text and 'rejected' not in err.text, err.text
+        assert asked() == 2, asked()
+        err.find_element(By.CSS_SELECTOR, 'button').click()
+        wait_result(d)
+        assert q(d, '[data-testid=engine]').text.startswith('Google') and asked() == 2, asked()
+        # DeepL alone: a new selection is not sent, Retry is. Into Italian: the answer stays in the cache, and the next cases want none in French.
+        with canned():
+            base.goto_options(d)
+            only = [{'id': i, 'enabled': i == 'deepl'} for i in ('deepl', 'google', 'google-gtx', 'bing')]
+            ext_eval(d, f"await browser.storage.sync.set({{ settings: {{ targetLang: 'it', engines: {json.dumps(only)} }} }})")
+            try:
+                worker_stops(d)
+                d.get(f'{PAGES}/basic.html')
+                select_paragraph(d, 'pl')
+                wait(d, lambda: q(d, '[data-testid=icon]'), msg='no icon').click()
+                retry = lambda: wait(d, lambda: q(d, '[data-testid=error] button'), msg='no Retry')
+                retry()
+                assert asked() == 2, f'a new selection went to DeepL: {asked()}'
+                retry().click()
+                wait(d, lambda: asked() == 3, msg='Retry did not ask DeepL')
+                retry()
+                MOCK.well()
+                retry().click()
+                wait_result(d)
+                assert asked() == 4 and q(d, '[data-testid=engine]').text.startswith('DeepL'), asked()
+            finally:
+                base.goto_options(d)
+                ext_eval(d, "await browser.storage.sync.set({ settings: { targetLang: 'fr' } })")  # deepl_first puts that one back
+
+
+def deepl_other_errors(d):
+    """A rejected key, too many requests and a broken server are no used up quota."""
+    for status, says in ((403, 'key rejected'), (429, 'rate limited'), (500, 'server error')):
+        with deepl_first(d, f'key-{status}:fx', status):
+            d.get(f'{PAGES}/basic.html')
+            open_panel(d, 'pl')
+            assert q(d, '[data-testid=engine]').text.startswith('Google'), q(d, '[data-testid=engine]').text
+            assert q(d, '[data-testid=quota]') is None, status
+            q(d, '[data-testid=engine]').click()
+            wait(d, lambda: q(d, '.menu [data-engine=deepl]')).click()
+            err = wait(d, lambda: q(d, '[data-testid=error]'), msg=f'no error for {status}')
+            assert says in err.text and 'limit is raised' not in err.text, err.text
+
+
 def page_of_no_script(d):
     """A frame in a page that no content script runs in, one of an add-on, here our own settings. In Chrome also after the worker was
     stopped, which had heard of the frame. And from there on to a frame that our script does not run in either."""
@@ -1047,6 +1145,8 @@ class Canned(dict):
             return {'status': 200, 'type': 'application/json', 'text': json.dumps({'translation': self.text, 'sourceLanguage': 'pl'})}
         if 'edge.microsoft.com' in k:
             return {'status': 200, 'type': 'application/json', 'text': json.dumps([{'detectedLanguage': {'language': 'pl', 'score': 1}, 'translations': [{'text': self.text, 'to': 'es'}]}])}
+        if 'deepl' in k:
+            return {'status': 200, 'type': 'application/json', 'text': json.dumps({'translations': [{'detected_source_language': 'PL', 'text': self.text}]})}
         if 'translate_tts' in k:
             return next(v for r, v in self.items() if 'translate_tts' in r)
         return default
@@ -1055,7 +1155,7 @@ class Canned(dict):
 @contextlib.contextmanager
 def canned():
     db = MOCK.db
-    MOCK.db = Canned(db)
+    MOCK.db, MOCK.made_up = Canned(db), 'Uno, dos y tres.'
     try:
         yield
     finally:
@@ -1123,7 +1223,11 @@ def listen_then_change(d):
             MOCK.seen.clear()
             MOCK.late[:] = [0.2] * 6
             q(d, '[data-testid=listen]').click()
-            wait(d, lambda: voice() >= 3, 5, 'listen asks for nothing')
+            try:
+                wait(d, lambda: voice() >= 3, 5, '')
+            except TimeoutException:
+                b = q(d, '[data-testid=listen]')
+                raise AssertionError(f'{how}: listen asked for {voice()} pieces; button {b.get_attribute("class")!r} {b.get_attribute("title")!r}, asked: {MOCK.seen}') from None
             MOCK.late.clear()
             if how == 'language':
                 Select(q(d, '[data-testid=to]')).select_by_value('pt')

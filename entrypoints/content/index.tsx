@@ -82,7 +82,7 @@ export default defineContentScript({
     let pending: Picked | undefined;
     let iconTimer = 0;
     let reqId = 0;
-    // BUR-19: the page's open dialog, popover or fullscreen element that our host is inside of, while icon or bubble are there.
+    // The page's open dialog, popover or fullscreen element that our host is inside of, while icon or bubble are there.
     let layer: Element | undefined;
     /** The text of the page that icon or bubble are for, while they are in a layer. */
     let spot: Node | undefined;
@@ -278,14 +278,14 @@ export default defineContentScript({
       view.speaking = false;
     };
 
-    const translate = (engine?: EngineId) => {
+    const translate = (engine?: EngineId, retry = false) => {
       const p = view.panel;
       if (!p) return;
       hush();  // the voice is reading the translation that goes, and its Stop button is off meanwhile
       const id = ++reqId;
       p.loading = true;
       paint();
-      send<TranslateReply>({ type: 'translate', id, text: p.text, from: p.from, to: p.to, engine })
+      send<TranslateReply>({ type: 'translate', id, text: p.text, from: p.from, to: p.to, engine, retry })
         .then((r) => {
           // stale replies (swap, engine switch, new selection) are dropped here; the background aborts them too
           if (id !== reqId || view.panel !== p) return;
@@ -364,7 +364,7 @@ export default defineContentScript({
         p.to = from;
         translate();
       },
-      useEngine(id) { translate(id); },
+      useEngine(id) { translate(id, !id); },
       async listen() {
         const p = view.panel;
         const r = p?.result;
@@ -389,7 +389,7 @@ export default defineContentScript({
             return;
           }
           // burbujaTts = the download's outcome, set once per reply (burbujaAudio ends as 'ended' after the speechSynthesis
-          // fallback too): chunks:<MP3 chunks>/<chunks>, so a 200 that is not audio (consent page, empty body) shows (BUR-11).
+          // fallback too): chunks:<MP3 chunks>/<chunks>, so a 200 that is not audio (consent page, empty body) shows.
           if (import.meta.env.WXT_E2E === '1' && reply) {
             const mp3 = (c: ArrayBuffer | string) => {
               const b = new Uint8Array(typeof c === 'string' ? fromBase64(c) : c);

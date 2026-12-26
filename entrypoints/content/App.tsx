@@ -52,6 +52,7 @@ export interface Actions {
   setFrom(code: string): void;
   setTo(code: string): void;
   swap(): void;
+  /** undefined: Retry. */
   useEngine(id: EngineId | undefined): void;
   listen(): void;
   copy(): Promise<boolean>;
@@ -137,6 +138,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
   const [copied, setCopied] = useState(false);
   const r = p.result;
   const blocked = r?.attempts.find((x) => x.error === 'needs_permission');
+  const spent = r?.attempts.find((x) => x.error === 'quota');
   const detected = r?.ok ? r.detectedFrom : '';
   const effFrom = p.from === 'auto' ? detected : p.from;
   const effTo = r?.ok ? r.to : p.to;
@@ -267,6 +269,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
             )}
             {effFrom === r.to && <div class="note" data-testid="same">{t('uiSame')}</div>}
             {blocked && <div class="note" data-testid="blocked">{ENGINE_LABEL[blocked.engine]}: {errText('needs_permission')} <button class="link" onClick={press(a, a.settings)}>{t('uiSettings')}</button></div>}
+            {spent && <div class="note" data-testid="quota">{ENGINE_LABEL[spent.engine]}: {errText('quota')}{spent.engine !== r.engine && ` ${t('uiInstead', ENGINE_LABEL[r.engine])}`}</div>}
           </>
         )}
         {!p.loading && r && !r.ok && (
@@ -276,7 +279,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
               {r.attempts.filter((x) => x.error && (x.error !== 'not_configured' || r.attempts.length === 1)).map((x) => <li key={x.engine}>{ENGINE_LABEL[x.engine]}: {errText(x.error!)}</li>)}
             </ul>
             <button class="link" onClick={press(a, () => a.useEngine(undefined))}>{t('uiRetry')}</button>
-            {(blocked || (r.attempts.length === 1 && r.attempts[0]!.error === 'not_configured')) && <> <button class="link" onClick={press(a, a.settings)}>{t('uiSettings')}</button></>}
+            {(blocked || spent || (r.attempts.length === 1 && r.attempts[0]!.error === 'not_configured')) && <> <button class="link" onClick={press(a, a.settings)}>{t('uiSettings')}</button></>}
           </div>
         )}
         </>}

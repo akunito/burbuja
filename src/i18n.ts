@@ -14,7 +14,7 @@ export const ENGINE_LABEL: Record<EngineId, string> = {
 };
 
 const ERR_KEY: Record<ErrorKind, string> = {
-  network: 'errNetwork', timeout: 'errTimeout', rate_limited: 'errRateLimited', auth: 'errAuth',
+  network: 'errNetwork', timeout: 'errTimeout', rate_limited: 'errRateLimited', auth: 'errAuth', quota: 'errQuota',
   unsupported_lang: 'errUnsupportedLang', bad_response: 'errBadResponse', empty: 'errEmpty',
   not_configured: 'errNotConfigured', needs_permission: 'errNeedsPermission', http: 'errHttp', identical: 'errIdentical', backoff: 'errBackoff', aborted: 'errAborted',
 };

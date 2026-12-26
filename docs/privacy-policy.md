@@ -1,6 +1,6 @@
 # Burbuja privacy policy
 
-[English](#english) · [Español](#español). Applies to Burbuja 0.2.0 and later for Firefox and Zen, and 0.3.0 and later for Chrome and Brave. Last change: 2026-12-23.
+[English](#english) · [Español](#español). Applies to Burbuja 0.2.0 and later for Firefox and Zen, and 0.3.0 and later for Chrome and Brave. Last change: 2026-12-25.
 
 ## English
 
@@ -25,13 +25,14 @@ In Chrome and Brave, the first time you ask for a translation the bubble says th
 - If both Google engines are off, or Google's text-to-speech does not work, Burbuja uses the speech voices of your browser and operating system. Some of those can be online voices (in Chrome, Google's); with one of them, the translation is sent to its provider.
 - All requests are encrypted (HTTPS).
 
-What these services do with the text is governed by their own policies: [Google](https://policies.google.com/privacy), [Microsoft](https://www.microsoft.com/privacy/privacystatement), [DeepL](https://www.deepl.com/privacy). Do not translate text you would not paste into their websites.
+What these services do with the text is governed by their own policies: [Google](https://policies.google.com/privacy), [Microsoft](https://www.microsoft.com/privacy/privacystatement), [DeepL](https://www.deepl.com/privacy). Do not translate text you would not paste into their websites. With a free DeepL API key, DeepL may keep your texts permanently and use them to train its systems, and its [terms](https://www.deepl.com/pro-license) do not allow personal data: do not use it for personal or confidential text. With a paid key DeepL does neither.
 
 **What is stored on your device**
 
 - Your settings: languages, engine order, theme, behaviour and the list of excluded sites. They are kept in the browser's sync storage: if you let your browser sync its extensions (Firefox Sync, Chrome sync), it copies them to your other devices through that service.
 - Your DeepL API key, only on this device and never synced. Like other add-on data it is not encrypted on disk.
 - In Chrome and Brave, the fact that you agreed to the notice, only on this device and never synced, so that it is shown once.
+- When your DeepL key has reached its character limit, until when Burbuja leaves DeepL alone (an hour at most) and a short checksum that tells this key from another, only in memory.
 - The last translations (up to 200), only in memory, to avoid asking twice. They are gone when the browser closes, or earlier. Translations made in a private or incognito window are never kept there. Selected text and translations are never written to disk.
 
 **Your control**
@@ -40,7 +41,7 @@ Switch engines off, exclude sites or remove the DeepL key in the options. In Chr
 
 **Limited use**
 
-The text you select is used only to translate it and, if you press listen, to read the translation aloud; the DeepL key only to call DeepL. The developer does not receive it, sell it or use it for advertising. Burbuja's use of this data complies with the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/limited-use), including the Limited Use requirements.
+Burbuja uses the text you select only to translate it and, if you press listen, to read the translation aloud; the DeepL key only to call DeepL. What the translation services may do with the text they receive is said above, also for a free DeepL key. The developer does not receive it, sell it or use it for advertising. Burbuja's use of this data complies with the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/limited-use), including the Limited Use requirements.
 
 Questions: https://github.com/akunito/burbuja/issues
 
@@ -67,13 +68,14 @@ En Chrome y Brave, la primera vez que pides una traducción la burbuja te dice q
 - Si los dos motores de Google están desactivados, o la voz de Google no funciona, Burbuja usa las voces de tu navegador y de tu sistema operativo. Algunas pueden ser voces en línea (en Chrome, las de Google); con una de ellas, la traducción se envía a su proveedor.
 - Todas las peticiones van cifradas (HTTPS).
 
-Lo que esos servicios hacen con el texto depende de sus propias políticas: [Google](https://policies.google.com/privacy), [Microsoft](https://www.microsoft.com/privacy/privacystatement), [DeepL](https://www.deepl.com/privacy). No traduzcas textos que no pegarías en sus páginas web.
+Lo que esos servicios hacen con el texto depende de sus propias políticas: [Google](https://policies.google.com/privacy), [Microsoft](https://www.microsoft.com/privacy/privacystatement), [DeepL](https://www.deepl.com/privacy). No traduzcas textos que no pegarías en sus páginas web. Con una clave gratuita de la API de DeepL, DeepL puede guardar tus textos para siempre y usarlos para entrenar sus sistemas, y sus [condiciones](https://www.deepl.com/pro-license) no admiten datos personales: no la uses con textos personales o confidenciales. Con una clave de pago, DeepL no hace ninguna de las dos cosas.
 
 **Qué se guarda en tu dispositivo**
 
 - Tus ajustes: idiomas, orden de los motores, tema, comportamiento y la lista de sitios excluidos. Están en el almacenamiento sincronizado del navegador: si dejas que tu navegador sincronice sus extensiones (Firefox Sync, sincronización de Chrome), los copia a tus otros dispositivos mediante ese servicio.
 - Tu clave de la API de DeepL, solo en este dispositivo y nunca sincronizada. Como otros datos de complementos, no está cifrada en el disco.
 - En Chrome y Brave, el hecho de que aceptaste el aviso, solo en este dispositivo y nunca sincronizado, para mostrarlo una sola vez.
+- Cuando tu clave de DeepL ha llegado a su límite de caracteres, hasta cuándo Burbuja deja en paz a DeepL (una hora como mucho) y una breve suma de comprobación que distingue esa clave de otra, solo en memoria.
 - Las últimas traducciones (hasta 200), solo en memoria, para no pedirlas dos veces. Desaparecen al cerrar el navegador, o antes. Las traducciones hechas en una ventana privada o de incógnito nunca se guardan ahí. El texto seleccionado y las traducciones nunca se escriben en el disco.
 
 **Tu control**
@@ -82,6 +84,6 @@ Desactiva motores, excluye sitios o borra la clave de DeepL en las opciones. En 
 
 **Uso limitado**
 
-El texto que seleccionas se usa solo para traducirlo y, si pulsas escuchar, para leer la traducción en voz alta; la clave de DeepL, solo para llamar a DeepL. El desarrollador no recibe esos datos, no los vende y no los usa para publicidad. El uso que hace Burbuja de estos datos cumple la [política de datos de usuario de Chrome Web Store](https://developer.chrome.com/docs/webstore/program-policies/limited-use), incluidos los requisitos de uso limitado.
+Burbuja usa el texto que seleccionas solo para traducirlo y, si pulsas escuchar, para leer la traducción en voz alta; la clave de DeepL, solo para llamar a DeepL. Lo que los servicios de traducción pueden hacer con el texto que reciben está dicho más arriba, también para una clave gratuita de DeepL. El desarrollador no recibe esos datos, no los vende y no los usa para publicidad. El uso que hace Burbuja de estos datos cumple la [política de datos de usuario de Chrome Web Store](https://developer.chrome.com/docs/webstore/program-policies/limited-use), incluidos los requisitos de uso limitado.
 
 Preguntas: https://github.com/akunito/burbuja/issues

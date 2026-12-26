@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Node never runs on the host (dotfiles rule): every npm/npx call goes through a throwaway container.
+# Node never runs on the host (the owner's rule): every npm/npx call goes through a throwaway container.
 # Rootless docker: container root == host user, so node_modules/.output stay owned by the user.
 set -euo pipefail
 # Exact Node and npm (11.9.0) of AMO's default reviewer environment, so a reviewer's build matches ours.

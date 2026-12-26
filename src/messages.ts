@@ -5,7 +5,7 @@
 import type { ChainResult } from './engines/chain';
 import type { EngineId } from './engines/types';
 
-export interface TranslateMsg { type: 'translate'; id: number; text: string; from: string; to: string; engine?: EngineId }
+export interface TranslateMsg { type: 'translate'; id: number; text: string; from: string; to: string; engine?: EngineId; retry?: boolean }
 /** The bubble is closed: its translation and its voice, or only the voice. */
 export interface CancelMsg { type: 'cancel'; only?: 'tts' }
 export interface TtsMsg { type: 'tts'; text: string; lang: string }
