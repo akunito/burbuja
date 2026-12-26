@@ -1,6 +1,6 @@
 # Chrome Web Store listing
 
-Everything the Chrome Web Store needs for Burbuja, which Brave and the other Chromium browsers install from too. Nothing has been submitted yet. The Firefox side is in [`amo-listing.md`](amo-listing.md); both stores link to the same [`privacy-policy.md`](privacy-policy.md). Facts about the store were read in Google's documentation on 2026-12-23 and carry their link; what could not be confirmed there is marked *(not confirmed)*.
+Everything the Chrome Web Store needs for Burbuja, which Brave and the other Chromium browsers install from too. 0.3.0 is the first version there, public since 2026-12-25. The Firefox side is in [`amo-listing.md`](amo-listing.md); both stores link to the same [`privacy-policy.md`](privacy-policy.md). Facts about the store were read in Google's documentation on 2026-12-23 and carry their link; what could not be confirmed there is marked *(not confirmed)*.
 
 ## Before the first submission
 

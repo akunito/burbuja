@@ -31,10 +31,9 @@ Licence: **MPL-2.0**, the same as the projects the engine code comes from.
 
 ## Download
 
-**[⬇ Latest release](https://github.com/akunito/burbuja/releases/latest)**
-
-- **Firefox / Zen**: `burbuja-<version>.xpi`, signed by Mozilla (AMO, unlisted). This is the one to install.
+- **Firefox / Zen**: [Burbuja on addons.mozilla.org](https://addons.mozilla.org/firefox/addon/burbuja-translate/).
 - **Chrome / Brave**: [Burbuja in the Chrome Web Store](https://chromewebstore.google.com/detail/burbuja/bikbfckafaadibncbjhbpljfbddojpnj).
+- **As a file, Firefox / Zen**: `burbuja-<version>.xpi` in the [latest release](https://github.com/akunito/burbuja/releases/latest), the same one, signed by Mozilla.
 
 ## Features
 
