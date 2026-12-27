@@ -22,18 +22,27 @@ export async function fetchTts(text: string, lang: string, signal: AbortSignal):
   for (const p of pieces) {
     const q = p.trim();
     if (!q) continue;
-    try {
-      const res = await fetch(
-        `https://translate.google.com/translate_tts?ie=UTF-8&client=gtx&tl=${tl}&q=${encodeURIComponent(q)}`,
-        { signal, credentials: 'omit', cache: 'no-store' }, // the URL holds the text: never into the disk cache
-      );
-      if (!res.ok) return null;
-      out.push(await res.arrayBuffer());
-    } catch {
-      return null;
-    }
+    const sound = await piece(`https://translate.google.com/translate_tts?ie=UTF-8&client=gtx&tl=${tl}&q=${encodeURIComponent(q)}`, signal);
+    if (!sound) return null;
+    out.push(sound);
   }
   return out.length ? out : null;
+}
+
+/**
+ * Tried once more when the connection fails; an answer that is no sound is final. Zen 1.27.1b now and then fails a request at once
+ * (NS_ERROR_UNKNOWN_HOST after 1 ms, nothing sent), and the whole voice was lost for it. Measured 2026-12-26, 26 times in about
+ * 7,800 requests: a second try without a pause worked each of the 11 times, so there is none.
+ */
+async function piece(url: string, signal: AbortSignal): Promise<ArrayBuffer | null> {
+  for (let again = false; ; again = true) {
+    try {
+      const res = await fetch(url, { signal, credentials: 'omit', cache: 'no-store' });  // the URL holds the text: never into the disk cache
+      return res.ok ? await res.arrayBuffer() : null;
+    } catch {
+      if (again || signal.aborted) return null;
+    }
+  }
 }
 
 export function toBase64(buf: ArrayBuffer): string {

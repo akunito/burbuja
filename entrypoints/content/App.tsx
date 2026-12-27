@@ -32,6 +32,8 @@ export interface ViewState {
   anchor?: Picked['rect'];
   panel?: PanelState;
   speaking: boolean;
+  /** Listen ended without any sound: neither Google's voice nor one of the browser. */
+  noVoice?: boolean;
   showDict: boolean;
   langs: readonly { code: string; name: string }[];
   langName: (code: string) => string;
@@ -267,6 +269,7 @@ function Panel({ s, p, anchor, a }: { s: ViewState; p: PanelState; anchor: Picke
                 {r.dict.map((d) => <div class="dict-row" key={d.pos}><span class="dict-pos">{d.pos}</span><span dir="auto">{d.terms.join(', ')}</span></div>)}
               </div>
             )}
+            {s.noVoice && <div class="note" role="status" data-testid="no-voice">{t('uiNoVoice')}</div>}
             {effFrom === r.to && <div class="note" data-testid="same">{t('uiSame')}</div>}
             {blocked && <div class="note" data-testid="blocked">{ENGINE_LABEL[blocked.engine]}: {errText('needs_permission')} <button class="link" onClick={press(a, a.settings)}>{t('uiSettings')}</button></div>}
             {spent && <div class="note" data-testid="quota">{ENGINE_LABEL[spent.engine]}: {errText('quota')}{spent.engine !== r.engine && ` ${t('uiInstead', ENGINE_LABEL[r.engine])}`}</div>}

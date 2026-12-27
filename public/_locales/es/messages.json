@@ -17,6 +17,9 @@
   "uiStop": {
     "message": "Detener"
   },
+  "uiNoVoice": {
+    "message": "No se ha podido leer en voz alta: no ha respondido ninguna voz."
+  },
   "uiCopy": {
     "message": "Copiar"
   },

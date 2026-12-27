@@ -10,4 +10,5 @@ What changes for who uses Burbuja, newest first. Versions before 0.3.0 are in th
 - The options, the privacy policy and the store pages say what a free DeepL key means: DeepL may keep your texts permanently and train its systems with them, and does not allow personal data. With a paid key it does neither.
 - The options no longer promise 500,000 characters a month: DeepL's free plans have changed.
 - Ten small fixes for keyboard, frames and long texts. Among them, the keyboard shortcut no longer translates an older selection in another frame.
+- *Listen* tries again when the connection to Google's voice fails for a moment. When no voice answers at all, the bubble says so. Before, the button could stay on *Stop*, for example in Zen on Linux without a speech service.
 - For who builds it: `npm run build-for-amo`, and the steps for Chrome's reviewers on a page of their own.

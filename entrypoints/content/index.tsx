@@ -5,7 +5,7 @@
 import { render } from 'preact';
 import { browser } from 'wxt/browser';
 import { createShadowRootUi, type ShadowRootContentScriptUi } from 'wxt/utils/content-script-ui/shadow-root';
-import { playChunks, primeAudio, speakFallback, stopAudio } from '../../src/audio';
+import { playChunks, primeAudio, speakFallback, stopAudio, wasHeard } from '../../src/audio';
 import { MAX_TTS_CHARS, fromBase64 } from '../../src/tts';
 import { charCost, chunk } from '../../src/engines/chunk';
 import type { EngineId } from '../../src/engines/types';
@@ -276,6 +276,7 @@ export default defineContentScript({
       listenId++;
       if (view.speaking && !ctx.isInvalid) void send({ type: 'cancel', only: 'tts' }).catch(() => {});
       view.speaking = false;
+      view.noVoice = false;
     };
 
     const translate = (engine?: EngineId, retry = false) => {
@@ -373,6 +374,7 @@ export default defineContentScript({
         primeAudio();
         const id = ++listenId;
         view.speaking = true;
+        view.noVoice = false;
         paint();
         // A long text goes in parts, the next one asked for while this one plays: all of it is read, at the pace of the voice.
         const parts = chunk(r.text, MAX_TTS_CHARS, charCost);
@@ -410,8 +412,13 @@ export default defineContentScript({
             if (next) void send({ type: 'cancel', only: 'tts' }).catch(() => {});
             next = undefined;
           }
-          if (failed || !reply?.ok) await speakFallback(parts[i]!, r.to);
+          const spoken = (!failed && reply?.ok) || (await speakFallback(parts[i]!, r.to));
           if (id !== listenId) return;
+          if (!spoken) {
+            view.noVoice = !wasHeard();  // else it broke off, which the user has heard
+            if (!failed) mark('burbujaAudio', view.noVoice ? 'no-voice' : 'cut');
+            break;
+          }
           if (!failed && i === parts.length - 1) mark('burbujaAudio', 'ended');
         }
         view.speaking = false;

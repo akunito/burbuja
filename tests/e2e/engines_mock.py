@@ -35,6 +35,7 @@ class Mock:
         self.recorded = 0
         self.fail: dict[str, int] = {}  # host → status. 503 and 429 also make the add-on leave the engine alone for 60 s while its background runs, 456 of DeepL for an hour
         self.hang: set[str] = set()  # hosts that never answer
+        self.drop: dict[str, int] = {}  # host → how many new connections are closed without an answer; on a used one a browser asks again by itself
         self.late: list[float] = []  # seconds that the next requests wait, one each
         self.gone: list[str] = []  # hosts of late requests that the add-on gave up before the answer
         self.seen: list[str] = []  # 'METHOD host/path' without the query
@@ -55,6 +56,12 @@ class Mock:
         self.full.append(f'{h.command} {host}{unquote_plus(h.path)} {body.decode(errors="replace")}')
         with self.lock:
             wait = self.late.pop(0) if self.late else 0
+        new = not hasattr(h, 'used')
+        h.used = True
+        if self.drop.get(host):
+            self.drop[host] -= new
+            h.close_connection = True
+            return
         if host in self.hang:
             time.sleep(20)
             h.close_connection = True
@@ -114,6 +121,7 @@ class Mock:
         """Every host answers again."""
         self.fail.clear()
         self.hang.clear()
+        self.drop.clear()
         self.late.clear()
         self.gone.clear()
 

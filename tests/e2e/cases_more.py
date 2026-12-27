@@ -2,6 +2,7 @@
 tests/e2e_chrome/cases.py setup() replaces it."""
 import contextlib
 import json
+import re
 import struct
 import time
 import zlib
@@ -19,12 +20,12 @@ MOCK = None  # the engines' stand-in; the runner sets it, None with live engines
 # Selected or translated by some case. None of it may ever be in a console or on disk.
 TEXTS = ('Dzień dobry', 'jak się masz', 'Buenos días', 'Dobranoc', 'Dziękuję', 'Pociąg', 'Mañana vamos', 'Good morning everyone', 'Do widzenia', 'Este es el final', 'Dobranoc', 'Czytaj')
 
-FIREFOX_ONLY = ['shortcut_key_zen', 'copied_text']
+FIREFOX_ONLY = ['shortcut_key_zen', 'copied_text', 'listen_wait_ended']
 ALL = ['nothing_on_disk', 'excluded_everywhere', 'frames', 'not_html', 'settings_obeyed', 'target_in_bubble', 'second_language', 'already_in_target', 'late_answer', 'retry_then_second_google',
        'google_hangs_icon_goes', 'switched_off_not_asked', 'icon_follows', 'made_up_events', 'gear', 'theme_system', 'bubble_at_the_edges',
        'number_held', 'number_left_at_once', 'clicks_left_at_once', 'save_refused', 'key_saved_while_refused', 'save_too_long',
        'one_frame', 'excluded_formats', 'excluded_list_of_before', 'div_modal', 'listen_ends', 'close_cancels', 'two_tests', 'deepl_quota', 'deepl_other_errors', 'by_keyboard', 'shortcut_then_tab', 'engine_menu_keys', 'tab_from_a_frame', 'engine_menu_above', 'listen_all', 'press_around_a_frame', 'low_frame', 'frame_written_again', 'scrolled_with_transform',
-       'frame_of_no_script', 'focus_taken_back', 'late_page', 'page_of_no_script', 'frame_used_again', 'typing_elsewhere', 'two_frames_in_a_frame', 'frame_in_root_only', 'listen_then_change', 'host_taken_out', 'focus_kept_without_scroll', 'color_schemes', *FIREFOX_ONLY]
+       'frame_of_no_script', 'focus_taken_back', 'late_page', 'page_of_no_script', 'frame_used_again', 'typing_elsewhere', 'two_frames_in_a_frame', 'frame_in_root_only', 'listen_then_change', 'listen_connection_lost', 'listen_no_voice', 'host_taken_out', 'focus_kept_without_scroll', 'color_schemes', *FIREFOX_ONLY]
 
 
 # --- done otherwise in Chrome
@@ -1240,6 +1241,77 @@ def listen_then_change(d):
             assert voice() == n, f'{how}: {voice() - n} pieces of the old translation asked for after the change'
             b = q(d, '[data-testid=listen]')
             assert b.is_enabled() and 'on' not in b.get_attribute('class').split(), f'{how}: the button still says {b.get_attribute("title")!r}'
+
+
+TRIES = 10  # how often Zen itself sends a request whose connection is closed without an answer (measured 2026-12-26, 1.27.1b); Chrome once
+
+
+def listen_connection_lost(d):
+    """The connection of the voice is closed without an answer until the browser gives up: it is asked for once more, and Google's voice is read after all."""
+    d.get(f'{PAGES}/basic.html')
+    open_panel(d, 'pl')
+    MOCK.seen.clear()
+    MOCK.drop['translate.google.com'] = TRIES
+    try:
+        q(d, '[data-testid=listen]').click()
+        tts = wait(d, lambda: d.execute_script('return document.documentElement.dataset.burbujaTts'), msg='no answer to listen')
+        assert not MOCK.drop['translate.google.com'], f'{MOCK.drop} left to close: nothing tested'
+        assert re.fullmatch(r'chunks:([0-9]+)/\1', tts), f'the voice: {tts}, asked: {MOCK.seen}'
+    finally:
+        MOCK.well()
+
+
+def listen_no_voice(d):
+    """Neither Google's voice nor one of the browser, which has none in here: Listen ends and says so, every time."""
+    d.get(f'{PAGES}/basic.html')
+    open_panel(d, 'pl')
+    MOCK.fail['translate.google.com'] = 503
+    try:
+        assert d.execute_script('return speechSynthesis.getVoices().length') == 0, 'this browser has a voice: nothing tested'
+        for i in range(3):  # Zen gives an error the first time and nothing at all after that
+            q(d, '[data-testid=listen]').click()
+            wait(d, lambda: 'on' in (q(d, '[data-testid=listen]').get_attribute('class') or '').split() or q(d, '[data-testid=no-voice]'), msg=f'{i}: listen did not start')
+            note = wait(d, lambda: q(d, '[data-testid=no-voice]'), 8, f'{i}: listen does not say that there is no voice')
+            assert 'no voice' in note.text, note.text
+            assert 'on' not in (q(d, '[data-testid=listen]').get_attribute('class') or '').split(), f'{i}: the button still says Stop'
+    finally:
+        MOCK.well()
+
+
+def listen_wait_ended(d):
+    """Whatever ends the wait for a voice of the browser leaves no message behind; pressed again, Listen waits anew. Not in Chrome:
+    without a voice it gives an error at once."""
+    on = lambda: 'on' in (q(d, '[data-testid=listen]').get_attribute('class') or '').split()
+    try:
+        with canned():
+            MOCK.fail['translate.google.com'] = 503
+            d.get(f'{PAGES}/basic.html')
+            open_panel(d, 'pl')
+            q(d, '[data-testid=listen]').click()
+            wait(d, lambda: q(d, '[data-testid=no-voice]'), 8, 'no note at first')
+            for how in ('press', 'language', 'engine', 'close', 'twice'):
+                q(d, '[data-testid=listen]').click()
+                time.sleep(0.7)
+                assert on(), f'{how}: Listen does not wait'
+                if how in ('press', 'twice'):
+                    q(d, '[data-testid=listen]').click()
+                if how == 'twice':
+                    q(d, '[data-testid=listen]').click()
+                if how == 'language':
+                    Select(q(d, '[data-testid=to]')).select_by_value('pt')
+                if how == 'engine':
+                    base.open_menu(d)
+                    q(d, '.menu [data-engine=bing]').click()
+                if how == 'close':
+                    base.close_bubble(d)
+                    open_panel(d, 'pl')
+                end, note = time.time() + 5.8, False
+                while time.time() < end:
+                    note = note or q(d, '[data-testid=no-voice]') is not None
+                    time.sleep(0.05)
+                assert note == (how == 'twice') and not on(), f'{how}: note {note}, still waiting {on()}'
+    finally:
+        MOCK.well()
 
 
 def close_cancels(d):

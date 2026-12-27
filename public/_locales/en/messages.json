@@ -17,6 +17,9 @@
   "uiStop": {
     "message": "Stop"
   },
+  "uiNoVoice": {
+    "message": "Could not read it aloud: no voice answered."
+  },
   "uiCopy": {
     "message": "Copy"
   },

@@ -154,7 +154,7 @@ No. Google and Bing need no key. DeepL is optional and only used with your own k
 Open the signed `.xpi` from the [latest release](https://github.com/akunito/burbuja/releases/latest) again and accept the install. Do not remove the add-on first: reinstalling keeps your settings and DeepL key, removing deletes them. This happens when a temporary copy with the same id (loaded from `about:debugging`) was active while the signed one was installed and the browser then closed without a clean shutdown (power off, crash): Firefox only re-shows the installed copy when the temporary one is removed during a clean shutdown.
 
 **Listen does not play.**
-It uses Google's text-to-speech and falls back to the browser's own speech voices when Google does not start playing within 2 seconds, or when both Google engines are switched off. Check that the tab is not muted.
+It uses Google's text-to-speech and falls back to the browser's own speech voices when Google does not start playing within 2 seconds, or when both Google engines are switched off. If the browser has no voice either, the bubble says so; Firefox and Zen on Linux have voices only with a speech service such as speech-dispatcher. Check that the tab is not muted.
 
 ## Building from source
 

@@ -18,7 +18,7 @@ MOCK = None
 # Chrome has no data-collection consent: the key is saved without a prompt (deepl_key below)
 FIREFOX_ONLY = {'options_deepl_consent', 'deepl_first_without_consent'}
 CONSENT = ['consent_button', 'consent_refused', 'consent_page_closed', 'consent_one_page', 'consent_other_tab', 'consent_other_text', 'consent_last_tab', 'consent_updated', 'consent_by_keyboard', 'consent_in_dialog', 'consent_in_frame', 'consent_worker_stopped', 'consent_listen', 'consent_not_for_test', 'consent_not_from_page', 'consent_incognito', 'consent_looks']
-OWN = ['shields', 'strict_csp', 'copy_on_http', 'shortcut_key', 'listen_fallback', 'excluded_subdomains', 'deepl_key', 'key_hidden_from_pages', 'sw_stopped', 'sw_stopped_settings', 'sw_stopped_deepl', 'sw_stopped_listen', *CONSENT, 'updated_under_open_page']
+OWN = ['shields', 'strict_csp', 'copy_on_http', 'shortcut_key', 'listen_fallback', 'listen_breaks_off', 'excluded_subdomains', 'deepl_key', 'key_hidden_from_pages', 'sw_stopped', 'sw_stopped_settings', 'sw_stopped_deepl', 'sw_stopped_listen', *CONSENT, 'updated_under_open_page']
 ALL = [n for n in zen.ALL if n not in FIREFOX_ONLY] + [n for n in more.ALL if n not in more.FIREFOX_ONLY] + OWN
 BLOCKED = zen.BLOCKED
 ERRORS_EXPECTED: set[str] = set()
@@ -46,6 +46,7 @@ def setup(d, ext_id, mock):
     more.ADDRESS_BAR = (False,)  # no such focus over CDP
     more.refuse_saves = refuse_saves
     more.worker_stops = stop_worker
+    more.TRIES = 1
     more.allow_key = more.forbid_key = lambda d: None  # no such permission
     more.click_in = click_in
     more.slow_saves = slow_saves
@@ -206,6 +207,25 @@ def listen_fallback(d):
         assert said == [text, 'es'], f'the voice was given {said}, the bubble shows {text!r}'
     finally:
         MOCK.well()
+
+
+def listen_breaks_off(d):
+    """The browser's voice fails: the bubble speaks of no voice only if nothing at all was heard since the press. The reader is replaced
+    as in listen_fallback; each step says what becomes of one utterance."""
+    with more.canned():
+        MOCK.db.text = 'Uno, dos y tres. ' * 400
+        MOCK.fail['translate.google.com'] = 503
+        d.get(f'{PAGES}/more.html')
+        more.own_text(d, 'late', 'Czytaj, aż głos zamilknie.')
+        more.ask(d, 'late')
+        wait_result(d)
+        for steps, note, parts in (('error', True, 1), ('start error', False, 1), ('start end,error', False, 2), ('error', True, 1)):
+            in_content_script(d, """globalThis.steps = %s; globalThis.n = 0; speechSynthesis.speak = (u) => { n++;
+                (steps.shift() ?? []).forEach((s, i) => setTimeout(() => u['on' + s]?.(), 30 * (i + 1))); }""" % json.dumps([p.split() for p in steps.split(',')]))
+            q(d, '[data-testid=listen]').click()
+            wait(d, lambda: in_content_script(d, 'n') == parts and not listening(d), 5, f'{steps}: listen does not end')
+            time.sleep(0.1)
+            assert (q(d, '[data-testid=no-voice]') is not None) == note and in_content_script(d, 'n') == parts, f'{steps}: note {not note}'
 
 
 def excluded_subdomains(d):
