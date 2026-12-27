@@ -7,9 +7,9 @@
 
 <p align="center">
   <a href="https://github.com/akunito/burbuja/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/github/v/release/akunito/burbuja?label=download&color=6ea8ff&style=for-the-badge"></a>
+  <a href="https://addons.mozilla.org/firefox/addon/burbuja-translate/"><img alt="Firefox Add-ons" src="https://img.shields.io/amo/v/burbuja-translate?label=Firefox%20Add-ons&color=6ea8ff&style=for-the-badge"></a>
   <a href="https://chromewebstore.google.com/detail/burbuja/bikbfckafaadibncbjhbpljfbddojpnj"><img alt="Chrome Web Store" src="https://img.shields.io/chrome-web-store/v/bikbfckafaadibncbjhbpljfbddojpnj?label=Chrome%20Web%20Store&color=6ea8ff&style=for-the-badge"></a>
   <img alt="Firefox 140+ and Zen" src="https://img.shields.io/badge/Firefox%20140%2B%20%C2%B7%20Zen-1b1f2a?style=for-the-badge">
-  <img alt="Signed by Mozilla" src="https://img.shields.io/badge/signed-AMO%20unlisted-1b1f2a?style=for-the-badge">
   <a href="LICENSE"><img alt="License: MPL-2.0" src="https://img.shields.io/badge/license-MPL--2.0-3dd68c?style=for-the-badge"></a>
 </p>
 
@@ -31,10 +31,9 @@ Licence: **MPL-2.0**, the same as the projects the engine code comes from.
 
 ## Download
 
-**[⬇ Latest release](https://github.com/akunito/burbuja/releases/latest)**
-
-- **Firefox / Zen**: `burbuja-<version>.xpi`, signed by Mozilla (AMO, unlisted). This is the one to install.
+- **Firefox / Zen**: [Burbuja on addons.mozilla.org](https://addons.mozilla.org/firefox/addon/burbuja-translate/).
 - **Chrome / Brave**: [Burbuja in the Chrome Web Store](https://chromewebstore.google.com/detail/burbuja/bikbfckafaadibncbjhbpljfbddojpnj).
+- **As a file, Firefox / Zen**: `burbuja-<version>.xpi` in the [latest release](https://github.com/akunito/burbuja/releases/latest), the same one, signed by Mozilla.
 
 ## Features
 
@@ -60,13 +59,15 @@ Licence: **MPL-2.0**, the same as the projects the engine code comes from.
 
 ### From addons.mozilla.org
 
-Not available yet: the listing on addons.mozilla.org is being prepared. When it is published, its link will be here and that will be the way to install Burbuja; until then use the signed file below. A Burbuja installed from the signed file moves to the addons.mozilla.org version by itself and keeps its settings.
+In Firefox or Zen, open [Burbuja's page](https://addons.mozilla.org/firefox/addon/burbuja-translate/) and press *Add to Firefox*. Reload the tabs that were already open. Updates arrive by themselves. A Burbuja installed from a signed file moves to this version by itself and keeps its settings.
 
 ### From the Chrome Web Store
 
 In Chrome or Brave, open [Burbuja's page](https://chromewebstore.google.com/detail/burbuja/bikbfckafaadibncbjhbpljfbddojpnj) and press *Add*. Reload the tabs that were already open. Updates arrive by themselves.
 
 ### From the signed file
+
+Firefox and Zen only, for who prefers a file; it is the same one as on addons.mozilla.org.
 
 1. **Download `burbuja-<version>.xpi`** from the [latest release](https://github.com/akunito/burbuja/releases/latest).
 2. **Open it with Firefox or Zen**: clicking the downloaded file is usually enough; otherwise drag it onto a browser window, or *about:addons* → gear menu → *Install Add-on From File…*.
