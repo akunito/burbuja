@@ -169,6 +169,9 @@
   "optOff": {
     "message": "Off"
   },
+  "optOn": {
+    "message": "On"
+  },
   "optEngines": {
     "message": "Engines"
   },
@@ -268,6 +271,27 @@
         "content": "$1"
       }
     }
+  },
+  "optFiles": {
+    "message": "Translate in files on your computer (file://)"
+  },
+  "optFilesOn": {
+    "message": "Reload the files and pages that were already open. PDF files do not work yet."
+  },
+  "optFilesHelp": {
+    "message": "Only you can turn this on, in the browser: open about:addons → Burbuja → Permissions and data. Under “Optional”, the first switch: “Access local files on your computer”. Then reload the file."
+  },
+  "optFilesHelpChrome": {
+    "message": "Only you can turn this on, in the browser: the button opens its page about Burbuja, with the switch “Allow access to file URLs”. The browser then reloads Burbuja and closes this tab. Reload your open pages after that."
+  },
+  "optFilesCopy": {
+    "message": "Copy about:addons"
+  },
+  "optFilesOpen": {
+    "message": "Open the browser's page"
+  },
+  "optFilesNotice": {
+    "message": "Files on your computer also need a switch in the browser: see the end of this page."
   },
   "optSaved": {
     "message": "Saved"

@@ -93,6 +93,18 @@ export function noticeNames(byLocale) {
   return out;
 }
 
+const HOSTS = ['https://translate-pa.googleapis.com/*', 'https://translate.googleapis.com/*', 'https://translate.google.com/*', 'https://edge.microsoft.com/*', 'https://api-free.deepl.com/*', 'https://api.deepl.com/*'];
+
+/** The Firefox manifest asks for what 0.3.0 did: with a new permission every user is asked again at the update, or keeps the old version. */
+export function firefoxPermissions(m) {
+  const out = [];
+  const want = ['storage', ...HOSTS].sort().join();
+  if ([...(m.permissions ?? [])].sort().join() !== want) out.push(`Firefox manifest: permissions is [${m.permissions}], expected [${want}] — a new one needs docs/privacy-policy.md, docs/amo-listing.md and this list`);
+  for (const k of ['optional_permissions', 'host_permissions', 'optional_host_permissions']) if (m[k]) out.push(`Firefox manifest: ${k} is set — nothing in Burbuja needs it`);
+  if (m.content_scripts?.flatMap((c) => c.matches).join() !== '<all_urls>') out.push('Firefox manifest: the content script must match <all_urls> and nothing else');
+  return out;
+}
+
 /** Firefox manifest goes to AMO as a listed add-on: AMO rejects update_url, and without the id it would create a new add-on. */
 export function listedManifest(m) {
   const g = m.browser_specific_settings?.gecko ?? {};
@@ -102,7 +114,6 @@ export function listedManifest(m) {
   return out;
 }
 
-const CHROME_HOSTS = ['https://translate-pa.googleapis.com/*', 'https://translate.googleapis.com/*', 'https://translate.google.com/*', 'https://edge.microsoft.com/*', 'https://api-free.deepl.com/*', 'https://api.deepl.com/*'];
 /** Chrome manifest: what docs/chrome-listing.md justifies and nothing else, and a shortcut that Chrome accepts. */
 export function chromeManifest(m) {
   const out = [];
@@ -110,7 +121,7 @@ export function chromeManifest(m) {
     if ([...got].sort().join() !== [...want].sort().join()) out.push(`Chrome manifest: ${what} is [${got}], expected [${want}] — a new one needs a justification in docs/chrome-listing.md, docs/privacy-policy.md and this list; Chrome disables the add-on at the update until the user accepts it`);
   };
   same('permissions', m.permissions, ['storage']);
-  same('host_permissions', m.host_permissions, CHROME_HOSTS);
+  same('host_permissions', m.host_permissions, HOSTS);
   same('content script matches', m.content_scripts?.flatMap((c) => c.matches), ['<all_urls>']);
   for (const k of ['optional_permissions', 'optional_host_permissions', 'externally_connectable', 'web_accessible_resources']) if (m[k]) out.push(`Chrome manifest: ${k} is set — nothing in Burbuja needs it, see docs/chrome-listing.md`);
   if (m.minimum_chrome_version !== '140') out.push(`Chrome manifest: minimum_chrome_version is ${m.minimum_chrome_version}, expected 140 — older ones have no storage.local.setAccessLevel and the service worker does not start`);
@@ -283,7 +294,7 @@ function run() {
   const own = halves('chrome-mv3');
   v.push(...noticeOnlyInChrome({ ...halves('firefox-mv2'), 'options page': options }, own));
   v.push(...consentOnOwnPage(own['content.js'], readdirSync('.output/chrome-mv3/chunks').map((n) => readFileSync(`.output/chrome-mv3/chunks/${n}`, 'utf8')).join('\n')));
-  v.push(...listedManifest(manifest), ...dataDeclared(manifest, readFileSync(`${dir}/background.js`, 'utf8'), options, readFileSync('docs/privacy-policy.md', 'utf8')));
+  v.push(...listedManifest(manifest), ...firefoxPermissions(manifest), ...dataDeclared(manifest, readFileSync(`${dir}/background.js`, 'utf8'), options, readFileSync('docs/privacy-policy.md', 'utf8')));
   v.push(...amoMetadata(JSON.parse(readFileSync('docs/amo-metadata.json', 'utf8')), readFileSync('docs/amo-listing.md', 'utf8'), JSON.parse(readFileSync('package.json', 'utf8')).version));
   let raw;
   try {
@@ -303,7 +314,8 @@ function selfTest() {
   const pol = 'edge.microsoft.com\n## Español\nedge.microsoft.com';
   const ver = (approval_notes, rel = 'Burbuja 1.0.0.') => ({ license: 'MPL-2.0', approval_notes, release_notes: { 'en-US': rel } });
   const meta = (over = {}) => ({ name: { 'en-US': 'N' }, summary: { 'en-US': 'S' }, description: { 'en-US': 'D' }, categories: ['c'], version: ver('Burbuja 1.0.0'), ...over });
-  const cr = (over) => chromeManifest({ permissions: ['storage'], host_permissions: CHROME_HOSTS, content_scripts: [{ matches: ['<all_urls>'] }], minimum_chrome_version: '140', commands: { c: { suggested_key: { default: 'Alt+Shift+Y' } } }, ...over }).length;
+  const ff = (over) => firefoxPermissions({ permissions: ['storage', ...HOSTS], content_scripts: [{ matches: ['<all_urls>'] }], ...over }).length;
+  const cr = (over) => chromeManifest({ permissions: ['storage'], host_permissions: HOSTS, content_scripts: [{ matches: ['<all_urls>'] }], minimum_chrome_version: '140', commands: { c: { suggested_key: { default: 'Alt+Shift+Y' } } }, ...over }).length;
   const amo = (over, listing = 'N S D Burbuja 1.0.0') => amoMetadata(meta(over), listing, '1.0.0').length;
   const loc = (...keys) => Object.fromEntries(keys.map((k) => [k, { message: 'x' }]));
   const instr = (text) => testInstructions(`# Testing\n\n\`\`\`text\n${text}\n\`\`\`\n`, '1.0.0');
@@ -321,9 +333,13 @@ function selfTest() {
     ['dataDeclared bad host missing in one language', dataDeclared(data(['websiteContent']), bg, '', 'edge.microsoft.com edge.microsoft.com\n## Español\n').length === 1],
     ['dataDeclared good', dataDeclared(data(['websiteContent'], ['authenticationInfo']), bgKey, 'b.permissions.request(c)', pol).length === 0],
     ['chromeManifest good', cr({}) === 0],
+    ['firefoxPermissions good', ff({}) === 0],
+    ['firefoxPermissions bad extra permission', ff({ permissions: ['storage', 'menus', ...HOSTS] }) === 1],
+    ['firefoxPermissions bad host missing', ff({ permissions: ['storage'] }) === 1],
+    ['firefoxPermissions bad optional', ff({ optional_permissions: ['file:///*'] }) === 1],
     ['chromeManifest bad extra permission', cr({ permissions: ['storage', 'tabs'] }) === 1],
     ['chromeManifest bad permission missing', cr({ permissions: undefined }) === 1],
-    ['chromeManifest bad extra host', cr({ host_permissions: [...CHROME_HOSTS, 'https://x.example/*'] }) === 1],
+    ['chromeManifest bad extra host', cr({ host_permissions: [...HOSTS, 'https://x.example/*'] }) === 1],
     ['chromeManifest bad optional host', cr({ optional_host_permissions: ['*://*/*'] }) === 1],
     ['chromeManifest bad old Chrome', cr({ minimum_chrome_version: undefined }) === 1 && cr({ minimum_chrome_version: '139' }) === 1],
     ['chromeManifest bad shortcut', cr({ commands: { c: { suggested_key: { default: 'Alt+Shift+T' } } } }) === 1],

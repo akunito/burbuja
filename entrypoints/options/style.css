@@ -38,9 +38,11 @@ button:disabled { opacity: .4; cursor: default; }
 #consent h2 { font-size: 18px; text-transform: none; letter-spacing: 0; color: inherit; }
 #consent p { margin: 0 0 12px; }
 #consent .key { flex-wrap: wrap; margin: 16px 0 0; }
+#consent #consent-files { margin: 14px 0 0; }
 #consent a { color: var(--accent); }
 .agree { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
 .key input { flex: 1; font-family: ui-monospace, monospace; }
+.files { display: flex; justify-content: space-between; gap: 16px; }
 .radios { display: flex; gap: 16px; flex-wrap: wrap; }
 .radios.stack { flex-direction: column; gap: 6px; }
 .notes { position: fixed; right: 16px; bottom: 16px; max-width: min(420px, calc(100vw - 32px)); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }

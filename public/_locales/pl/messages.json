@@ -169,6 +169,9 @@
   "optOff": {
     "message": "Wyłączone"
   },
+  "optOn": {
+    "message": "Włączone"
+  },
   "optEngines": {
     "message": "Silniki"
   },
@@ -268,6 +271,27 @@
         "content": "$1"
       }
     }
+  },
+  "optFiles": {
+    "message": "Tłumaczenie w plikach na tym komputerze (file://)"
+  },
+  "optFilesOn": {
+    "message": "Odśwież pliki i strony, które były już otwarte. Pliki PDF jeszcze nie działają."
+  },
+  "optFilesHelp": {
+    "message": "Możesz to włączyć tylko Ty, w przeglądarce: otwórz about:addons → Burbuja → Uprawnienia i dane. W części „Opcjonalne” pierwszy przełącznik: „Dostęp do lokalnych plików na tym komputerze”. Potem odśwież plik."
+  },
+  "optFilesHelpChrome": {
+    "message": "Możesz to włączyć tylko Ty, w przeglądarce: przycisk otwiera jej stronę o Burbuji, z przełącznikiem „Zezwalaj na dostęp do adresów URL plików”. Przeglądarka ponownie załaduje wtedy Burbuję i zamknie tę kartę. Potem odśwież otwarte strony."
+  },
+  "optFilesCopy": {
+    "message": "Kopiuj about:addons"
+  },
+  "optFilesOpen": {
+    "message": "Otwórz stronę przeglądarki"
+  },
+  "optFilesNotice": {
+    "message": "Pliki na tym komputerze wymagają też przełącznika w przeglądarce: zobacz koniec tej strony."
   },
   "optSaved": {
     "message": "Zapisano"

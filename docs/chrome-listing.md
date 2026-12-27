@@ -45,7 +45,7 @@ Only the owner can do these: they need the account, money or a legal statement.
 |---|---|---|
 | Name | Burbuja, from `extName` in the package | [75 characters](https://developer.chrome.com/docs/extensions/reference/manifest/name) |
 | Summary | from `extDescription` in the package, below | [132 characters](https://developer.chrome.com/docs/extensions/reference/manifest/description), plain text |
-| Description | below, once per language | plain text; 16,000 characters (the counter in the dashboard, 2026-12-23). The longest below has 3,026 |
+| Description | below, once per language | plain text; 16,000 characters (the counter in the dashboard, 2026-12-23). The longest below has 3,207 |
 | Category | Tools (the one Simple Translate uses) | one |
 | Languages | English and Spanish; Polish is in the package too, so the dashboard will offer it: its [summary](#polski) comes from the package, for the description use the English text if it insists | [the `_locales` of the package](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) |
 | Homepage | https://github.com/akunito/burbuja | |
@@ -82,6 +82,7 @@ HOW TO USE
 - Swap translates the result back. Select a single word to also see its dictionary meanings.
 - Listen to the translation or copy it with one click.
 - Drag the bubble by its top bar or its footer if it covers something.
+- For files on your computer, turn on "Allow access to file URLs" in chrome://extensions → Burbuja → Details, then reload your open pages. PDF files do not work yet.
 
 ENGINES
 The engines are tried in order until one answers. The bubble shows which one it was, and you can translate the text again with another. In the options you can enable, reorder and test them. DeepL is optional and needs your own API key, which is kept on your device and sent only to DeepL. With a free DeepL key, DeepL may keep your texts permanently and use them to train its systems, and its terms do not allow personal data: do not use such a key for personal or confidential text. The other engines are free, unofficial endpoints, so one of them can stop working without notice.
@@ -121,6 +122,7 @@ CÓMO SE USA
 - Intercambiar traduce el resultado de vuelta. Selecciona una sola palabra para ver también sus acepciones de diccionario.
 - Escucha la traducción o cópiala con un clic.
 - Arrastra la burbuja por la barra de arriba o por el pie si tapa algo.
+- Para los archivos de tu ordenador, activa «Permitir acceso a URL de archivo» en chrome://extensions → Burbuja → Detalles y recarga las páginas abiertas. Los PDF aún no funcionan.
 
 MOTORES
 Los motores se prueban en orden hasta que uno responde. La burbuja muestra cuál ha sido, y puedes repetir la traducción con otro. En las opciones puedes activarlos, ordenarlos y probarlos. DeepL es opcional y necesita tu propia clave de API, que se guarda en tu dispositivo y se envía solo a DeepL. Con una clave gratuita de DeepL, DeepL puede guardar tus textos para siempre y usarlos para entrenar sus sistemas, y sus condiciones no admiten datos personales: no uses una clave así con textos personales o confidenciales. Los demás motores son servicios gratuitos y no oficiales, así que alguno puede dejar de funcionar sin aviso.
@@ -254,7 +256,7 @@ Google's own pages do not agree on where the data notice must be. The [violation
 An extension cannot ask anything before it is installed. So there are two steps. **Before the install, the listing discloses**: the summary names who gets the text, and the description opens with what is sent and to whom. **Before the first use, the notice asks**: nothing is sent until the user agrees on our own page. The icon in the page says only "Translate", so clicking it would not satisfy the strict reading. If a reviewer insists on "prior to installation", point to both.
 
 - **In the bubble**, `uiAsk` in `public/_locales`: "This text has not been sent yet. Burbuja first needs your OK on where the text you select goes. The question opens in its own tab." *Read and decide* opens our page, *Not now* closes the bubble. Neither gives the consent.
-- **On our page**, `options.html#consent`, above the settings: "Before the first translation" and `uiConsent`: "When you ask for a translation, Burbuja sends the selected text to the engines enabled in the settings: Google, Microsoft Bing and, with your own key, DeepL. Listen uses Google's voice or your browser's, which may be an online one. The developer receives nothing." Below it a link to the privacy policy, *Agree and translate* and *Not now*. English, Spanish and Polish.
+- **On our page**, `options.html#consent`, above the settings: "Before the first translation" and `uiConsent`: "When you ask for a translation, Burbuja sends the selected text to the engines enabled in the settings: Google, Microsoft Bing and, with your own key, DeepL. Listen uses Google's voice or your browser's, which may be an online one. The developer receives nothing." Below it a link to the privacy policy, *Agree and translate* and *Not now*. Under the buttons, only while the browser's switch for files is off, one small line says that files on the computer need it (`optFilesNotice`); it is not part of what is agreed to. English, Spanish and Polish.
 - **Why not in the bubble.** The bubble is drawn inside the web page, which can cover, cut, shrink or move it and so get a click on a button that nobody saw; no check from inside found all the ways. No page can cover, frame or press our own page. The service worker takes the consent only from there, never from a content script. A click in the first half second after the page appears is ignored: it can be the second one of a double click in the bubble.
 - **Before the agreement** the service worker refuses every translation and every listen that comes from a page, also by the shortcut, a language change or another tab. *Not now*, Esc, a click outside and closing our page store nothing. *Test* in the options works, because it sends a fixed sentence.
 - **After it** our page closes, the browser goes back to the web page, and the bubble that asked translates by itself. If the web page was closed meanwhile and ours is the last tab of its window, it stays open as the settings page. If the user has selected another text by then, that one is not sent until the button in its own bubble is pressed. That works from an incognito window too, where our page opens in a normal window. The agreement is stored in storage.local, once per device, and holds for all tabs. A change in what is sent or to whom needs a new text and a higher `CONSENT_VERSION` in `src/settings.ts`: then everyone is asked again.

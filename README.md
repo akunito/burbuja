@@ -124,7 +124,7 @@ The Google and Bing endpoints are free and unofficial: they can change without n
 - **Languages** — *Translate into* (default: the browser's language) and *When the text is already in that language, translate into* (default: English; *Off* to disable).
 - **Engines** — enable, order and test each engine; the **DeepL API key** is stored only on this device (`storage.local`, never synced). When you save one, Firefox and Zen ask whether Burbuja may send it to DeepL; without that permission DeepL is skipped.
 - **Appearance** — theme: dark (default), light or system.
-- **Behaviour** — when text is selected: show the small icon, or nothing and translate only with the shortcut; maximum characters per selection (5000); ignore selections inside text fields; show dictionary entries for single words; sites where Burbuja is disabled (one per line; each one covers its subdomains too).
+- **Behaviour** — when text is selected: show the small icon, or nothing and translate only with the shortcut; maximum characters per selection (5000); ignore selections inside text fields; show dictionary entries for single words; sites where Burbuja is disabled (one per line; each one covers its subdomains too); whether it may work in files on your computer, and where to allow it.
 
 ## Privacy
 
@@ -143,7 +143,15 @@ Those services have their own privacy policies. With a **free DeepL key**, DeepL
 ## FAQ
 
 **The icon does not appear.**
-Check that the site is not in *excluded sites* and that *When text is selected* is set to *Show a small icon*. Selections inside text fields are ignored by default. Browser pages (about:, chrome://, the add-on stores) do not allow extensions to run. For files from your disk (`file://`), Firefox 153 and newer and Zen need your permission: *about:addons* → Burbuja → *Permissions and data* → *Access local files on your computer*, then reload the page. In Chrome and Brave, reload the tabs that were already open when you installed Burbuja.
+Check that the site is not in *excluded sites* and that *When text is selected* is set to *Show a small icon*. Selections inside text fields are ignored by default. Browser pages (about:, chrome://, the add-on stores) do not allow extensions to run. In Chrome and Brave, reload the tabs that were already open when you installed Burbuja.
+
+**Nothing happens in a file on my computer (`file://`).**
+Only you can allow that, with a switch of the browser. The end of *Options → Behaviour* shows whether it is on and helps you find it:
+
+- Firefox 153 and newer, Zen: *about:addons* → Burbuja → *Permissions and data* → under *Optional*, the first switch, *Access local files on your computer*. Then reload the file. Older versions of Firefox have no such switch, and files just work.
+- Chrome and Brave: *chrome://extensions* → Burbuja → *Details* → *Allow access to file URLs*. The browser then reloads Burbuja, so reload the pages that were open.
+
+Pages on `localhost` need none of this. PDF files do not work yet, from your disk or from the web, because the browser shows them in a viewer of its own; nor do JSON files in Firefox and Zen.
 
 **The chip says Bing instead of Google.**
 Google did not answer (blocked network, rate limit, endpoint changed), so the next engine did. Nothing to do; if it keeps happening, *Options → Engines → Test* shows which engines work from your connection.

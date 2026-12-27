@@ -2,6 +2,7 @@
 tests/e2e_chrome/cases.py setup() replaces it."""
 import contextlib
 import json
+import os
 import re
 import struct
 import time
@@ -20,7 +21,7 @@ MOCK = None  # the engines' stand-in; the runner sets it, None with live engines
 # Selected or translated by some case. None of it may ever be in a console or on disk.
 TEXTS = ('Dzień dobry', 'jak się masz', 'Buenos días', 'Dobranoc', 'Dziękuję', 'Pociąg', 'Mañana vamos', 'Good morning everyone', 'Do widzenia', 'Este es el final', 'Dobranoc', 'Czytaj')
 
-FIREFOX_ONLY = ['shortcut_key_zen', 'copied_text', 'listen_wait_ended']
+FIREFOX_ONLY = ['shortcut_key_zen', 'copied_text', 'listen_wait_ended', 'files_switch', 'files_markdown']
 ALL = ['nothing_on_disk', 'excluded_everywhere', 'frames', 'not_html', 'settings_obeyed', 'target_in_bubble', 'second_language', 'already_in_target', 'late_answer', 'retry_then_second_google',
        'google_hangs_icon_goes', 'switched_off_not_asked', 'icon_follows', 'made_up_events', 'gear', 'theme_system', 'bubble_at_the_edges',
        'number_held', 'number_left_at_once', 'clicks_left_at_once', 'save_refused', 'key_saved_while_refused', 'save_too_long',
@@ -1640,6 +1641,96 @@ def shortcut_key_zen(d):
             d.execute_script('Services.focus.clearFocus(window)')
             ActionChains(d).key_down(Keys.ALT).key_down(Keys.SHIFT).send_keys('t').key_up(Keys.SHIFT).key_up(Keys.ALT).perform()
         assert 'cómo' in wait_result(d, 3).text.lower()
+
+
+MARKDOWN = '/tmp/burbuja/notes.md'
+
+
+def markdown():
+    """A text file of its own on the disk, and the type a desktop gives it."""
+    os.makedirs(os.path.dirname(MARKDOWN), exist_ok=True)
+    with open(MARKDOWN, 'w', encoding='utf-8') as f:
+        f.write('Dzień dobry, jak się masz dzisiaj?\n')
+    with open('/etc/mime.types', 'a', encoding='utf-8') as f:
+        f.write('text/markdown md\n')
+    return f'file://{MARKDOWN}'
+
+
+def select_file(d):
+    """The text of a file that the browser shows by itself. Is our icon there?"""
+    x, y, *_ = rect(d, d.find_element(By.TAG_NAME, 'pre'))
+    base.triple(d, x + 60, y + 8)
+    wait(d, lambda: d.execute_script('return getSelection().toString().trim()') == 'Dzień dobry, jak się masz dzisiaj?', msg='the file is not selected')
+    time.sleep(0.6)
+    return q(d, '[data-testid=icon]')
+
+
+@contextlib.contextmanager
+def own_zen(lang='en-US'):
+    """A browser of its own: the switch for files stays as the case leaves it."""
+    from tests.e2e.run import driver, xpi
+    b = driver({'intl.locale.requested': lang})
+    try:
+        b.install_addon(xpi(), temporary=True)
+        yield b
+    finally:
+        b.quit()
+
+
+def files_switch(d):
+    """Files on the disk: the row in the options has the browser's own words for the switch, in each language; the switch pressed in
+    about:addons shows in the row when the user is back."""
+    for lang in ('en-US', 'es-ES', 'pl'):
+        with own_zen(lang) as b:
+            base.goto_options(b)
+            row = wait(b, lambda: b.find_element(By.ID, 'files'), 3, 'no row about files')
+            state, off = (lambda: b.find_element(By.CSS_SELECTOR, '#files [role=status]').text), {'en-US': 'Off', 'es-ES': 'Desactivado', 'pl': 'Wyłączone'}[lang]
+            assert state() == off, f'{lang}: {state()}'
+            steps = row.find_element(By.CSS_SELECTOR, '.help').text
+            row.find_element(By.TAG_NAME, 'button').click()
+            wait(b, lambda: row.find_element(By.TAG_NAME, 'button').text in ('Copied', 'Copiado', 'Skopiowano'), 3, f'{lang}: not copied')
+            key = opt(b, '#deepl')
+            key.send_keys(Keys.CONTROL, 'v')
+            assert value(b, '#deepl') == 'about:addons', f'{lang}: the clipboard has {value(b, "#deepl")!r}'
+            b.execute_script("document.getElementById('files').scrollIntoView({ block: 'end' })")
+            b.save_screenshot(f'{base.OUT}/files-{lang[:2]}.png')
+            ours = b.current_window_handle
+            with b.context(b.CONTEXT_CHROME):
+                b.execute_script("BrowserAddonUI.openAddonsMgr('addons://detail/' + encodeURIComponent('burbuja@akunito.com'))")
+                names = wait(b, lambda: b.execute_script("""
+                    const doc = gBrowser.selectedBrowser.contentDocument, tab = doc?.querySelector('button[name=permissions]');
+                    if (!tab) return null;
+                    tab.click();
+                    const box = doc.querySelector('.addon-permissions-optional:not([hidden])'), all = [...box?.querySelectorAll('moz-toggle') ?? []];
+                    return all.length ? [tab.textContent.trim(), box.querySelector('h3, h4, .permission-header, [data-l10n-id=addon-permissions-optional-label]').textContent.trim().replace(/:$/, ''), all[0].getAttribute('label'), all[0].getAttribute('permission-type')].map((x) => x.replaceAll('\\u00a0', ' ')) : null;"""), 10, 'no switch in about:addons')
+                assert names.pop() == 'file_scheme_access', f'{lang}: the first switch is another one: {names}'
+                b.execute_script("const x = gBrowser.selectedBrowser.contentDocument.querySelector('moz-toggle[permission-type=file_scheme_access]'); (x.buttonEl ?? x.shadowRoot.querySelector('button')).click()")
+                wait(b, lambda: b.execute_script("return WebExtensionPolicy.getByID('burbuja@akunito.com').fileSchemeAllowed"), 3, 'the switch does nothing')
+            assert all(n in steps for n in names), f'{lang}: {names} not all in {steps!r}'
+            for h in b.window_handles:
+                if h != ours:
+                    b.switch_to.window(h)
+            b.switch_to.window(ours)
+            wait(b, lambda: state() not in ('', off), 3, f'{lang}: the row does not follow the switch')
+            assert not b.find_elements(By.CSS_SELECTOR, '#files button'), 'a button with nothing left to do'
+            print(f'   {lang}: {names}, then {state()!r}; {b.execute_script("return navigator.userAgent")}')
+
+
+def files_markdown(d):
+    """A .md on the disk: nothing without the switch, and with it a reload is enough."""
+    url = markdown()
+    with own_zen() as b:
+        b.get(url)
+        assert b.execute_script('return document.contentType') == 'text/markdown'
+        assert not select_file(b), 'an icon without the switch: nothing tested'
+        with b.context(b.CONTEXT_CHROME):
+            b.execute_async_script("""const done = arguments[0], id = 'burbuja@akunito.com', { ExtensionPermissions } = ChromeUtils.importESModule('resource://gre/modules/ExtensionPermissions.sys.mjs');
+                ExtensionPermissions.add(id, { permissions: ['internal:fileSchemeAllowed'], origins: [] }, WebExtensionPolicy.getByID(id).extension).then(done, done)""")
+        assert not select_file(b), 'an icon in a page of before: the texts say that it needs a reload'
+        b.refresh()
+        wait(b, lambda: b.execute_script('return document.documentElement.dataset.burbuja') == 'loaded', 5, 'no content script after the reload')
+        wait(b, lambda: select_file(b), 5, 'no icon after the reload').click()
+        assert 'cómo' in wait_result(b).text.lower()
 
 
 def copied_text(d):

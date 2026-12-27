@@ -169,6 +169,9 @@
   "optOff": {
     "message": "Desactivado"
   },
+  "optOn": {
+    "message": "Activado"
+  },
   "optEngines": {
     "message": "Motores"
   },
@@ -268,6 +271,27 @@
         "content": "$1"
       }
     }
+  },
+  "optFiles": {
+    "message": "Traducir en archivos de tu ordenador (file://)"
+  },
+  "optFilesOn": {
+    "message": "Recarga los archivos y las páginas que ya estaban abiertos. Los PDF aún no funcionan."
+  },
+  "optFilesHelp": {
+    "message": "Solo tú puedes activarlo, en el navegador: abre about:addons → Burbuja → Permisos y datos. En «Opcional», el primer interruptor: «Acceder a archivos locales en su ordenador». Después recarga el archivo."
+  },
+  "optFilesHelpChrome": {
+    "message": "Solo tú puedes activarlo, en el navegador: el botón abre su página sobre Burbuja, con el interruptor «Permitir acceso a URL de archivo». El navegador recarga entonces Burbuja y cierra esta pestaña. Después recarga las páginas abiertas."
+  },
+  "optFilesCopy": {
+    "message": "Copiar about:addons"
+  },
+  "optFilesOpen": {
+    "message": "Abrir la página del navegador"
+  },
+  "optFilesNotice": {
+    "message": "Los archivos de tu ordenador necesitan además un interruptor del navegador: míralo al final de esta página."
   },
   "optSaved": {
     "message": "Guardado"

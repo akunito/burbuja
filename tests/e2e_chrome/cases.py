@@ -18,7 +18,7 @@ MOCK = None
 # Chrome has no data-collection consent: the key is saved without a prompt (deepl_key below)
 FIREFOX_ONLY = {'options_deepl_consent', 'deepl_first_without_consent'}
 CONSENT = ['consent_button', 'consent_refused', 'consent_page_closed', 'consent_one_page', 'consent_other_tab', 'consent_other_text', 'consent_last_tab', 'consent_updated', 'consent_by_keyboard', 'consent_in_dialog', 'consent_in_frame', 'consent_worker_stopped', 'consent_listen', 'consent_not_for_test', 'consent_not_from_page', 'consent_incognito', 'consent_looks']
-OWN = ['shields', 'strict_csp', 'copy_on_http', 'shortcut_key', 'listen_fallback', 'listen_breaks_off', 'excluded_subdomains', 'deepl_key', 'key_hidden_from_pages', 'sw_stopped', 'sw_stopped_settings', 'sw_stopped_deepl', 'sw_stopped_listen', *CONSENT, 'updated_under_open_page']
+OWN = ['shields', 'strict_csp', 'copy_on_http', 'shortcut_key', 'listen_fallback', 'listen_breaks_off', 'files_switch', 'files_markdown', 'excluded_subdomains', 'deepl_key', 'key_hidden_from_pages', 'sw_stopped', 'sw_stopped_settings', 'sw_stopped_deepl', 'sw_stopped_listen', *CONSENT, 'updated_under_open_page']
 ALL = [n for n in zen.ALL if n not in FIREFOX_ONLY] + [n for n in more.ALL if n not in more.FIREFOX_ONLY] + OWN
 BLOCKED = zen.BLOCKED
 ERRORS_EXPECTED: set[str] = set()
@@ -1050,6 +1050,87 @@ def consent_looks(d):
                           buttons: [...n.querySelectorAll('button')].map((b) => b.textContent) };""", n)
                     assert got == {'focus': True, 'scroll': 0, 'inside': True, 'first': True, 'wide': False, 'buttons': [yes, labels[1]]}, f'{what}: {got}'
                     size(b)
+
+
+# --- files on the disk
+
+SWITCH = "document.querySelector('extensions-manager')?.shadowRoot?.querySelector('extensions-detail-view')?.shadowRoot?.querySelector('#allow-on-file-urls')"
+
+
+def file_access(b, ext, on):
+    """An unpacked copy starts with it, one from the store does not."""
+    b.get('chrome://extensions/')
+    b.main_world('chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })')  # else an unpacked copy is off after the reload
+    b.main_world(f"chrome.developerPrivate.updateExtensionConfiguration({{ extensionId: '{ext}', fileAccess: {str(on).lower()} }})")
+    wait(b, lambda: b.main_world(f"chrome.developerPrivate.getExtensionInfo('{ext}').then((i) => i.state === 'ENABLED' && i.fileAccess.isActive === {str(on).lower()})"), 5, 'the switch for files')
+
+
+def files_switch(d):
+    """Files on the disk: the row in the options has the browser's own name for the switch, in each language; its button opens the page
+    with it, the browser closes our tab as the row says, and the next one says that it is on. The notice has a line about it and still fits."""
+    for lang, off in (('en-US', 'Off'), ('es', 'Desactivado'), ('pl', 'Wyłączone')):
+        with own_browser(lang) as (b, ext):
+            page = f'chrome-extension://{ext}/options.html'
+            file_access(b, ext, False)
+            for w, h in ((1280, 800), (360, 640)):
+                size(b, w, h)
+                b.get(f'{page}#consent')
+                n = wait(b, lambda: b.find_elements(By.ID, 'consent'))[0]
+                line = wait(b, lambda: b.find_elements(By.ID, 'consent-files'), 3, 'no line about files in the notice')[0]
+                time.sleep(0.2)
+                b.save_screenshot(f'{OUT}/notice-files-{lang[:2]}-{w}.png')
+                assert b.execute_script("""const n = arguments[0].getBoundingClientRect(), l = arguments[1].getBoundingClientRect(), v = document.scrollingElement;
+                    return n.top >= 0 && n.bottom <= v.clientHeight && v.scrollWidth <= v.clientWidth && l.top > document.querySelector('.agree').getBoundingClientRect().bottom""", n, line), f'{lang} {w}: the notice does not fit'
+                b.get('about:blank')
+            size(b)
+            b.get(page)
+            row = wait(b, lambda: b.find_elements(By.ID, 'files'), 3, 'no row about files')[0]
+            state = lambda: b.find_element(By.CSS_SELECTOR, '#files [role=status]').text
+            assert state() == off, f'{lang}: {state()}'
+            steps, ours = row.find_element(By.CSS_SELECTOR, '.help').text, b.current_window_handle
+            b.execute_script("document.getElementById('files').scrollIntoView({ block: 'end' })")
+            b.save_screenshot(f'{OUT}/files-{lang[:2]}.png')
+            row.find_element(By.TAG_NAME, 'button').click()
+            tab = wait(b, lambda: [t['targetId'] for t in b.targets('page') if t['url'] == f'chrome://extensions/?id={ext}'], 5, 'the button does not open the page of the browser')[0]
+            b.scripts_ready = None
+            b.switch_to.window(tab)
+            name = wait(b, lambda: b.main_world(f"{SWITCH}?.innerText.trim()"), 5, 'no switch on that page')
+            assert name in steps, f'{lang}: {name!r} is not in {steps!r}'
+            b.click_at(*b.main_world(f"{SWITCH}.scrollIntoView({{ block: 'center' }}); (() => {{ const r = {SWITCH}.shadowRoot.querySelector('cr-toggle').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()"))
+            wait(b, lambda: ours not in b.window_handles, 5, 'our tab stays open: the row says that it closes')
+            wait(b, lambda: b.main_world(f"chrome.developerPrivate.getExtensionInfo('{ext}').then((i) => i.state === 'ENABLED' && i.fileAccess.isActive)"), 5, 'the switch does nothing')
+            assert b.main_world(f"{SWITCH}.innerText.trim()") == name, 'the browser says more than the name now: does it want a restart?'
+            b.get(page)
+            wait(b, lambda: b.find_elements(By.ID, 'files') and state() not in ('', off), 5, f'{lang}: still off')
+            assert not b.find_elements(By.CSS_SELECTOR, '#files button'), 'a button with nothing left to do'
+            print(f'   {lang}: {name!r}, then {state()!r}')
+            b.get('about:blank')  # else only the end of the address changes and the page stays
+            b.get(f'{page}#consent')
+            wait(b, lambda: b.find_elements(By.ID, 'consent'))
+            time.sleep(0.3)
+            assert not b.find_elements(By.ID, 'consent-files'), 'the line about files with the switch on'
+
+
+def files_markdown(d):
+    """A .md on the disk: nothing without the switch; with it the open page needs a reload, and nothing else."""
+    from tests.e2e_chrome.run import give_consent
+    url = more.markdown()
+    with own_browser() as (b, ext):
+        file_access(b, ext, False)
+        give_consent(b, ext)
+        first = b.current_window_handle
+        b.switch_to.new_window('tab')
+        b.get(url)
+        md = b.current_window_handle
+        assert not more.select_file(b), 'an icon without the switch: nothing tested'
+        b.switch_to.window(first)
+        file_access(b, ext, True)
+        b.switch_to.window(md)
+        assert not more.select_file(b), 'an icon in a page of before: the texts say that it needs a reload'
+        b.refresh()
+        wait(b, lambda: b.execute_script('return document.documentElement.dataset.burbuja') == 'loaded', 5, 'no content script after the reload')
+        wait(b, lambda: more.select_file(b), 5, 'no icon after the reload').click()
+        assert 'cómo' in wait_result(b).text.lower()
 
 
 # --- on demand, not in ALL

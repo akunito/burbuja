@@ -78,6 +78,7 @@ Burbuja translates what you select, where you are reading it. A small bubble ope
 - Swap translates the result back. Select a single word to also see its dictionary meanings, from Google.
 - Listen to the translation or copy it with one click.
 - Drag the bubble by its top bar or its footer if it covers something.
+- For files on your computer, turn on "Access local files on your computer" in about:addons → Burbuja → Permissions and data (Firefox 153 and newer), then reload the file. PDF files do not work yet.
 
 **Engines and fallback**
 
@@ -122,6 +123,7 @@ Burbuja traduce lo que seleccionas, donde lo estás leyendo. Se abre una pequeñ
 - Intercambiar traduce el resultado de vuelta. Selecciona una sola palabra para ver también sus acepciones de diccionario, de Google.
 - Escucha la traducción o cópiala con un clic.
 - Arrastra la burbuja por la barra de arriba o por el pie si tapa algo.
+- Para los archivos de tu ordenador, activa «Acceder a archivos locales en su ordenador» en about:addons → Burbuja → Permisos y datos (Firefox 153 y posteriores) y recarga el archivo. Los PDF aún no funcionan.
 
 **Motores y respaldo**
 
@@ -157,10 +159,10 @@ Update the version in the first line for every submission.
 Burbuja 0.3.1. 0.3.0 is the first listed version: if it has not been reviewed yet, please read this one as a new add-on. Permissions, hosts and data types are the same in both.
 
 SINCE 0.3.0
-- DeepL's status 456 (character limit) has its own message. DeepL is then asked again only after an hour, by choice in the bubble, by Test, or by Retry if no other engine answers. storage.session keeps that time and 4 bytes of a hash of the key.
+- DeepL's status 456 (character limit) has its own message and pauses DeepL for an hour; storage.session keeps that time and 4 bytes of a hash of the key.
 - Retry waits for a 429's Retry-After, kept in memory only.
-- Options say what a free DeepL key means for privacy.
-- Keyboard: Tab goes into the bubble after the shortcut, arrow keys in the engine menu.
+- Options say what a free DeepL key means for privacy, and how to allow file: pages (extension.isAllowedFileSchemeAccess()).
+- Keyboard: Tab into the bubble, arrow keys in the engine menu.
 - Listen reads long texts in parts, same host.
 - Fixes for frames, scrolling and excluded addresses.
 
@@ -184,7 +186,7 @@ WHY <all_urls>
 The user can select text on any site and in any frame. The content script watches for selections and shows icon and bubble. Without a press of the user it sends no text.
 
 CLOSED SHADOW ROOT: NO SECURITY BOUNDARY
-In Firefox a page can reach its nodes through event.originalTarget, and read or restyle the bubble. So our controls ignore events made by scripts, count a click only where we placed icon or bubble, and a key only on a control that has the focus after a Tab or a press of the user (meant() in entrypoints/content/index.tsx). The DeepL key is never in the page.
+In Firefox a page can reach its nodes through event.originalTarget, and read or restyle the bubble. So our controls take only real clicks and keys of the user, where we placed them (meant() in entrypoints/content/index.tsx). The DeepL key is never in the page.
 
 BUILD
 WXT (Vite), minified. Default environment (Node 24.14.0, npm 11.9.0), from the source archive:

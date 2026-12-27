@@ -11,4 +11,5 @@ What changes for who uses Burbuja, newest first. Versions before 0.3.0 are in th
 - The options no longer promise 500,000 characters a month: DeepL's free plans have changed.
 - Ten small fixes for keyboard, frames and long texts. Among them, the keyboard shortcut no longer translates an older selection in another frame.
 - *Listen* tries again when the connection to Google's voice fails for a moment. When no voice answers at all, the bubble says so. Before, the button could stay on *Stop*, for example in Zen on Linux without a speech service.
+- The options show whether Burbuja may work in files on your computer (`file://`), a switch that only you can press, in the browser, and help you find it. There are no new permissions. PDF files do not work yet.
 - For who builds it: `npm run build-for-amo`, and the steps for Chrome's reviewers on a page of their own.

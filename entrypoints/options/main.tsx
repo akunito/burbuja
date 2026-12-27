@@ -6,6 +6,7 @@ import { render } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { browser } from 'wxt/browser';
 import type { EngineId } from '../../src/engines/types';
+import { fileAccess } from '../../src/fileAccess';
 import { ENGINE_LABEL, errText, t, uiLocale } from '../../src/i18n';
 import { LANGS, defaultTarget, langName } from '../../src/langs';
 import type { AgreedMsg, ToBackground, TranslateReply } from '../../src/messages';
@@ -66,7 +67,7 @@ const TOO_EARLY_MS = 500;
  * Chrome build: the data notice, the only place where the user can agree to it: no page can cover, frame or press this one. The bubble
  * opens it with the tab and the frame to go back to in the address (openNotice in background.ts).
  */
-function Consent({ done }: { done: () => void }) {
+function Consent({ done, files }: { done: () => void; files?: boolean }) {
   const el = useRef<HTMLElement>(null);
   const [failed, setFailed] = useState(false);
   // The second click of a double click in the bubble, wherever a page had moved that, lands here.
@@ -106,7 +107,37 @@ function Consent({ done }: { done: () => void }) {
         <button onClick={() => void answer(false)}>{t('uiNotNow')}</button>
       </p>
       {failed && <p class="bad" role="alert">{t('optNotSaved')}</p>}
+      {files === false && <p class="help" id="consent-files">{t('optFilesNotice')}</p>}
     </section>
+  );
+}
+
+/** Whether pages from the disk are open to us; looked at again when the user comes back from the browser's settings. */
+function useFileAccess(): boolean | undefined {
+  const [on, setOn] = useState<boolean>();
+  useEffect(() => {
+    const look = () => void fileAccess().then(setOn);
+    look();
+    addEventListener('focus', look);
+    document.addEventListener('visibilitychange', look);
+    return () => { removeEventListener('focus', look); document.removeEventListener('visibilitychange', look); };
+  }, []);
+  return on;
+}
+
+/** The switch is the browser's: here is only where to find it. Firefox lets no extension open about:addons ("Illegal URL"), Chrome opens its page of this one. */
+function Files({ on }: { on: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const firefox = import.meta.env.BROWSER === 'firefox';
+  const press = () => void (firefox
+    ? navigator.clipboard.writeText('about:addons').then(() => setCopied(true))
+    : browser.tabs.create({ url: `chrome://extensions/?id=${browser.runtime.id}` })).catch(() => {});
+  return (
+    <div class="row col" id="files">
+      <div class="files"><span>{t('optFiles')}</span><b role="status" class={on ? 'ok' : undefined}>{t(on ? 'optOn' : 'optOff')}</b></div>
+      <p class="help">{t(on ? 'optFilesOn' : firefox ? 'optFilesHelp' : 'optFilesHelpChrome')}</p>
+      {!on && <div><button onClick={press}>{t(copied ? 'uiCopied' : firefox ? 'optFilesCopy' : 'optFilesOpen')}</button></div>}
+    </div>
   );
 }
 
@@ -123,6 +154,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
   const [tests, setTests] = useState<Partial<Record<EngineId, TestState>>>({});
   const [asking, setAsking] = useState(import.meta.env.BROWSER !== 'firefox' && location.hash.startsWith('#consent'));
   const savedTimer = useRef(0);
+  const files = useFileAccess();
   const loc = uiLocale();
   const langs = useMemo(() => LANGS.map((code) => ({ code, name: langName(code, loc) })).sort((a, b) => a.name.localeCompare(b.name, loc)), [loc]);
   const browserLang = defaultTarget(navigator.languages);
@@ -197,7 +229,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
   return (
     <main>
       <header><img src="/icon/128.png" alt="" /><h1>{t('optTitle')}</h1></header>
-      {import.meta.env.BROWSER !== 'firefox' && asking && <Consent done={() => { history.replaceState(null, '', location.pathname); setAsking(false); }} />}
+      {import.meta.env.BROWSER !== 'firefox' && asking && <Consent files={files} done={() => { history.replaceState(null, '', location.pathname); setAsking(false); }} />}
 
       <section>
         <h2>{t('optLanguages')}</h2>
@@ -289,6 +321,7 @@ function Options({ initial, initialKey, initialConsent }: { initial: Settings; i
           <textarea id="excl" spellcheck={false} placeholder="example.com" aria-invalid={!!excluded.problem || noSites.length > 0} {...excluded.field} />
           {noSites.length > 0 && <p class="help bad" id="excl-bad" role="alert">{t('optNoSites', noSites.join(' · '))}</p>}
         </div>
+        {files !== undefined && <Files on={files} />}
       </section>
 
       <p class="privacy">{t('optPrivacy')}</p>
